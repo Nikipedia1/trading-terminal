@@ -12,14 +12,16 @@ import {
   checkRateLimit,
   clientIp,
   readJsonBody,
+  type UserRecord,
+} from './_shared'
+import {
   isAuthLocked,
   recordAuthFailure,
   clearAuthFailures,
-  type UserRecord,
-} from './_shared'
+} from './lockout'
 
 export const onRequestOptions: PagesFunction<Env> = async (ctx) =>
-  new Response(null, { status: 204, headers: cors(ctx.request, undefined, ctx.env) })
+  new Response(null, { status: 204, headers: cors(ctx.request) })
 
 export const onRequestPost: PagesFunction<Env> = async (ctx) => {
   const { env, request } = ctx
