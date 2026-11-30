@@ -1,7 +1,7 @@
 /**
  * Password reset – 6-digit OTP stored in KV (15 min TTL).
  * Delivery: Telegram bot when TELEGRAM_BOT_TOKEN + user.telegramChatId are set.
- * AUTH_DEV_RESET=1 also returns otp in JSON for local testing.
+ * AUTH_DEV_RESET=1 also returns otp in JSON for local testing — never in production.
  */
 
 import {
@@ -20,6 +20,7 @@ import {
   readJsonBody,
   sendTelegramMessage,
 } from './_shared'
+import { destroyAllUserSessions } from './lockout'
 
 interface ResetEnv extends Env {
   AUTH_DEV_RESET?: string
@@ -50,7 +51,7 @@ export const onRequestPost: PagesFunction<ResetEnv> = async (ctx) => {
   if (!env.WORKSPACE_KV) return bad('KV not configured', 503, request)
 
   const ip = clientIp(request)
-  const rl = await checkRateLimit(env.WORKSPACE_KV, `pwreset:ip:${ip}`, 8, 3600)
+  const rl = await checkRateLimit(env.WORKSPACE_KV, `pwreset:ip:${ip}`, 5, 3600)
   if (!rl.ok) return bad(`rate limit – retry in ${rl.retryAfterSec}s`, 429, request)
 
   const bodyRes = await readJsonBody<{
@@ -125,7 +126,7 @@ export const onRequestPost: PagesFunction<ResetEnv> = async (ctx) => {
         'OTP generato ma TELEGRAM_BOT_TOKEN non configurato sul server.'
     } else if (!delivered && !chatId) {
       payload.message =
-        'Se l account esiste: collega il Telegram chat ID (pannello Admin) per ricevere l OTP sul bot.'
+        'Se l account esiste: collega Telegram dal terminal per ricevere l OTP sul bot.'
     }
     payload.telegramDelivered = delivered
     return json(payload, 200, request)
@@ -192,6 +193,7 @@ export const onRequestPost: PagesFunction<ResetEnv> = async (ctx) => {
     user.passwordHash = passwordHash
     user.updatedAt = Date.now()
     await saveUser(env.WORKSPACE_KV, user)
+    await destroyAllUserSessions(env.WORKSPACE_KV, user.id)
 
     return json({ ok: true, message: 'Password aggiornata – effettua il login' }, 200, request)
   }
