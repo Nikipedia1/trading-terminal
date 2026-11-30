@@ -3,7 +3,7 @@
  * Scroll: body is overflow:hidden for the desk; this page uses a fixed full-viewport
  * scroller + html.nacs-landing-scroll so the mouse wheel works.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { FEATURES, STEPS, DATA_POINTS, FAQ, PLANS } from './LandingCopy'
 import { drawHeroChart, drawXrayStrip } from './LandingCharts'
 
@@ -42,7 +42,7 @@ export function LandingPage({
     drawXrayStrip(xrayRef.current)
   }, [])
 
-  const go = (id: string) => (e: React.MouseEvent) => {
+  const go = (id: string) => (e: MouseEvent) => {
     e.preventDefault()
     const root = scrollRef.current
     const target = root?.querySelector(`#${id}`) as HTMLElement | null
