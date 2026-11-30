@@ -1,5 +1,5 @@
 /**
- * Compact execution bar: mode, hotkeys, risk, vault/live, reconcile, export.
+ * Execution bar with clear hierarchy: mode · size · tools · PnL · arm.
  */
 
 import { useState } from 'react'
@@ -24,6 +24,10 @@ import {
   summarizePnl,
 } from '@/trading/export'
 import { usePaperStore } from '@/trading/paper'
+
+function Divider() {
+  return <span className="hidden sm:inline w-px h-4 bg-[#2b3139] shrink-0" aria-hidden />
+}
 
 export function ExecutionBar() {
   const mode = useExecutionStore((s) => s.mode)
@@ -62,7 +66,7 @@ export function ExecutionBar() {
 
   const saveVault = async () => {
     const r = await vaultStore(venue, apiKey, apiSecret, pass)
-    setMsg(r.ok ? 'Vault saved (encrypted)' : r.error)
+    setMsg(r.ok ? 'Vault salvato (cifrato)' : r.error)
     if (r.ok) {
       setApiKey('')
       setApiSecret('')
@@ -76,7 +80,7 @@ export function ExecutionBar() {
       return
     }
     setSessionCredentials(venue, r.apiKey, r.apiSecret)
-    setMsg('Session unlocked – arm live to trade')
+    setMsg('Sessione sbloccata — arma live per operare')
     setApiKey('')
     setApiSecret('')
   }
@@ -87,10 +91,10 @@ export function ExecutionBar() {
     try {
       const r = await reconcileVenue(venue)
       if (!r.ok) {
-        setMsg(`Reconcile failed: ${r.error}`)
+        setMsg(`Riconciliazione fallita: ${r.error}`)
       } else {
         setMsg(
-          `Reconcile OK: ${r.positions.length} positions, ${r.balances.length} balances` +
+          `OK: ${r.positions.length} posizioni, ${r.balances.length} saldi` +
             (r.desyncNotes.length ? ` · ${r.desyncNotes.join('; ')}` : '')
         )
       }
@@ -99,128 +103,136 @@ export function ExecutionBar() {
     }
   }
 
+  const toolBtn =
+    'px-2 py-1 rounded-md border border-[#2b3139] text-[11px] text-[#848e9c] hover:text-[#eaecef] hover:border-[#3a424d] transition-colors'
+
   return (
-    <div className="border-b border-[#1e2329] bg-[#0b0e11] text-[10px]">
-      <div className="flex flex-wrap items-center gap-2 px-2 py-1">
+    <div className="border-b border-[#1e2329] bg-[#0b0e11]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-1.5">
+        {/* 1. Mode */}
         <span
-          className={`px-1.5 py-0.5 rounded font-semibold ${
-            mode === 'paper'
-              ? 'bg-[#1e2329] text-[#f0b90b]'
-              : 'bg-[#f6465d]/20 text-[#f6465d]'
-          }`}
+          className={
+            'px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wide ' +
+            (mode === 'paper'
+              ? 'bg-[#f0b90b]/15 text-[#f0b90b] border border-[#f0b90b]/35'
+              : 'bg-[#f6465d]/20 text-[#f6465d] border border-[#f6465d]/40')
+          }
         >
-          {mode === 'paper' ? 'PAPER' : 'LIVE ARMED'}
+          {mode === 'paper' ? 'PAPER' : 'LIVE'}
         </span>
 
         {limits.killSwitch && (
-          <span className="px-1.5 py-0.5 rounded bg-[#f6465d]/30 text-[#f6465d] font-bold">
-            KILL SWITCH
+          <span className="px-2 py-1 rounded-md bg-[#f6465d]/25 text-[#f6465d] text-[11px] font-bold border border-[#f6465d]/40">
+            KILL
           </span>
         )}
 
-        <label className="flex items-center gap-1 text-[#848e9c]">
+        <Divider />
+
+        {/* 2. Size & hotkeys */}
+        <label className="flex items-center gap-1.5 text-[11px] text-[#848e9c]">
+          <span className="text-[#5e6673] uppercase tracking-wide text-[9px] font-semibold">Qty</span>
+          <input
+            type="number"
+            step="any"
+            className="w-[4.5rem] bg-[#12161c] border border-[#2b3139] rounded-md px-1.5 py-1 text-[12px] text-[#eaecef] font-mono"
+            value={defaultQty}
+            onChange={(e) => setDefaultQty(Number(e.target.value) || 0.001)}
+          />
+        </label>
+
+        <label className="flex items-center gap-1.5 text-[11px] text-[#848e9c] select-none cursor-pointer">
           <input
             type="checkbox"
             className="accent-[#f0b90b]"
             checked={hotkeysEnabled}
             onChange={(e) => setHotkeysEnabled(e.target.checked)}
           />
-          Hotkeys B/S · Shift+B/S · Esc
+          <span>
+            Hotkeys <span className="text-[#5e6673]">B/S · Shift · Esc</span>
+          </span>
         </label>
 
-        <label className="flex items-center gap-1 text-[#848e9c]">
-          qty
-          <input
-            type="number"
-            step="any"
-            className="w-16 bg-[#12161c] border border-[#2b3139] rounded px-1 py-0.5 text-[#eaecef]"
-            value={defaultQty}
-            onChange={(e) => setDefaultQty(Number(e.target.value) || 0.001)}
-          />
-        </label>
+        <Divider />
 
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
-          onClick={() => setShowRisk((v) => !v)}
-        >
-          Risk
-        </button>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
-          onClick={() => setShowVault((v) => !v)}
-        >
-          Keys
-        </button>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
-          onClick={() => setShowExport((v) => !v)}
-        >
-          Export
-        </button>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
-          onClick={() => setShowAudit((v) => !v)}
-        >
-          Audit
-        </button>
-        <button
-          type="button"
-          disabled={reconciling}
-          className="px-1.5 py-0.5 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#0ecb81] disabled:opacity-50"
-          onClick={() => void runReconcile()}
-          title="Sync positions/balances from exchange"
-        >
-          {reconciling ? 'Reconciling…' : 'Reconcile'}
-        </button>
-
-        <span className="text-[#5e6673] font-mono-nums">
-          day PnL {dailyRealizedPnl >= 0 ? '+' : ''}
-          {dailyRealizedPnl.toFixed(2)}
-        </span>
-
-        {mode === 'paper' ? (
+        {/* 3. Secondary tools */}
+        <div className="flex flex-wrap items-center gap-1">
+          <button type="button" className={toolBtn} onClick={() => setShowRisk((v) => !v)}>
+            Risk
+          </button>
+          <button type="button" className={toolBtn} onClick={() => setShowVault((v) => !v)}>
+            Chiavi
+          </button>
+          <button type="button" className={toolBtn} onClick={() => setShowExport((v) => !v)}>
+            Export
+          </button>
+          <button type="button" className={toolBtn} onClick={() => setShowAudit((v) => !v)}>
+            Audit
+          </button>
           <button
             type="button"
-            className="px-1.5 py-0.5 rounded border border-[#f6465d]/40 text-[#f6465d] ml-auto"
-            onClick={() => {
-              if (!liveRiskAccepted) {
-                const ok = window.confirm(
-                  'LIVE TRADING RISK\n\n' +
-                    'Real orders may lose money. Use withdraw-disabled keys.\n' +
-                    'Paper and live are separate. Continue?'
-                )
-                if (!ok) return
-                acceptLiveRisk()
-              }
-              armLive()
-            }}
+            disabled={reconciling}
+            className={toolBtn + ' disabled:opacity-50'}
+            onClick={() => void runReconcile()}
+            title="Sincronizza posizioni e saldi dall’exchange"
           >
-            Arm Live
+            {reconciling ? '…' : 'Riconcilia'}
           </button>
-        ) : (
-          <button
-            type="button"
-            className="px-1.5 py-0.5 rounded bg-[#f6465d]/20 text-[#f6465d] ml-auto"
-            onClick={() => disarmLive()}
+        </div>
+
+        {/* 4. PnL + arm */}
+        <div className="flex items-center gap-2 ml-auto">
+          <span
+            className={
+              'text-[11px] font-mono tabular-nums ' +
+              (dailyRealizedPnl >= 0 ? 'text-[#0ecb81]' : 'text-[#f6465d]')
+            }
+            title="PnL realizzato oggi"
           >
-            Disarm Live
-          </button>
-        )}
+            Giorno {dailyRealizedPnl >= 0 ? '+' : ''}
+            {dailyRealizedPnl.toFixed(2)}
+          </span>
+
+          {mode === 'paper' ? (
+            <button
+              type="button"
+              className="px-2.5 py-1 rounded-md border border-[#f6465d]/45 text-[#f6465d] text-[11px] font-semibold hover:bg-[#f6465d]/10"
+              onClick={() => {
+                if (!liveRiskAccepted) {
+                  const ok = window.confirm(
+                    'RISCHIO LIVE\n\n' +
+                      'Gli ordini reali possono generare perdite. Usa chiavi senza prelievo.\n' +
+                      'Paper e live sono separati. Continuare?'
+                  )
+                  if (!ok) return
+                  acceptLiveRisk()
+                }
+                armLive()
+              }}
+            >
+              Arma live
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="px-2.5 py-1 rounded-md bg-[#f6465d]/20 text-[#f6465d] text-[11px] font-semibold border border-[#f6465d]/40"
+              onClick={() => disarmLive()}
+            >
+              Disarma live
+            </button>
+          )}
+        </div>
       </div>
 
       {showRisk && (
-        <div className="px-2 pb-2 border-t border-[#1e2329] space-y-1.5">
-          <div className="text-[#848e9c]">
-            Risk engine · rejects streak {consecutiveRejects}/{limits.maxConsecutiveRejects}
-            {limits.killSwitch ? ' · HALTED' : ''}
+        <div className="px-3 pb-2 border-t border-[#1e2329] space-y-1.5 text-[11px]">
+          <div className="text-[#848e9c] pt-1.5">
+            Risk · rifiuti consecutivi {consecutiveRejects}/{limits.maxConsecutiveRejects}
+            {limits.killSwitch ? ' · BLOCCATO' : ''}
           </div>
           <div className="flex flex-wrap gap-2 items-center">
             <label className="flex items-center gap-1 text-[#848e9c]">
-              max lev
+              lev max
               <input
                 type="number"
                 className="w-14 bg-[#12161c] border border-[#2b3139] rounded px-1 py-0.5"
@@ -229,7 +241,7 @@ export function ExecutionBar() {
               />
             </label>
             <label className="flex items-center gap-1 text-[#848e9c]">
-              max notional
+              nozionale max
               <input
                 type="number"
                 className="w-20 bg-[#12161c] border border-[#2b3139] rounded px-1 py-0.5"
@@ -238,7 +250,7 @@ export function ExecutionBar() {
               />
             </label>
             <label className="flex items-center gap-1 text-[#848e9c]">
-              max positions
+              pos. max
               <input
                 type="number"
                 className="w-12 bg-[#12161c] border border-[#2b3139] rounded px-1 py-0.5"
@@ -247,7 +259,7 @@ export function ExecutionBar() {
               />
             </label>
             <label className="flex items-center gap-1 text-[#848e9c]">
-              max daily loss
+              perdita max giorno
               <input
                 type="number"
                 className="w-16 bg-[#12161c] border border-[#2b3139] rounded px-1 py-0.5"
@@ -264,7 +276,7 @@ export function ExecutionBar() {
               }`}
               onClick={() => setKillSwitch(!limits.killSwitch)}
             >
-              {limits.killSwitch ? 'Release kill-switch' : 'Activate kill-switch'}
+              {limits.killSwitch ? 'Sblocca kill-switch' : 'Attiva kill-switch'}
             </button>
             <button
               type="button"
@@ -278,10 +290,10 @@ export function ExecutionBar() {
       )}
 
       {showExport && (
-        <div className="px-2 pb-2 border-t border-[#1e2329] space-y-1">
-          <div className="text-[#848e9c]">
+        <div className="px-3 pb-2 border-t border-[#1e2329] space-y-1 text-[11px]">
+          <div className="text-[#848e9c] pt-1.5">
             Paper fills {pnlSum.fills} · realized {pnlSum.realizedPnl.toFixed(2)} · fees{' '}
-            {pnlSum.fees.toFixed(2)} · net {pnlSum.net.toFixed(2)} · OMS orders {omsOrders.length}
+            {pnlSum.fees.toFixed(2)} · net {pnlSum.net.toFixed(2)} · OMS {omsOrders.length}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -289,14 +301,14 @@ export function ExecutionBar() {
               className="px-2 py-0.5 rounded bg-[#0ecb81]/15 text-[#0ecb81]"
               onClick={() => exportPaperFillsCsv(fills)}
             >
-              Paper fills CSV
+              Paper CSV
             </button>
             <button
               type="button"
               className="px-2 py-0.5 rounded bg-[#0ecb81]/15 text-[#0ecb81]"
               onClick={() => exportOmsOrdersCsv(omsOrders)}
             >
-              OMS orders CSV
+              OMS CSV
             </button>
             <button
               type="button"
@@ -310,8 +322,8 @@ export function ExecutionBar() {
       )}
 
       {showVault && (
-        <div className="px-2 pb-2 border-t border-[#1e2329] space-y-1.5">
-          <div className="text-[#5e6673]">{LIVE_NOTES.join(' · ')}</div>
+        <div className="px-3 pb-2 border-t border-[#1e2329] space-y-1.5 text-[11px]">
+          <div className="text-[#5e6673] pt-1.5">{LIVE_NOTES.join(' · ')}</div>
           <div className="flex flex-wrap gap-2 items-center">
             <select
               className="bg-[#12161c] border border-[#2b3139] rounded px-1 py-0.5"
@@ -349,30 +361,29 @@ export function ExecutionBar() {
               className="px-2 py-0.5 rounded bg-[#1e2329] text-[#eaecef]"
               onClick={() => void saveVault()}
             >
-              Encrypt & save
+              Cifra e salva
             </button>
             <button
               type="button"
               className="px-2 py-0.5 rounded bg-[#0ecb81]/20 text-[#0ecb81]"
               onClick={() => void unlock()}
             >
-              Unlock session
+              Sblocca sessione
             </button>
             <button
               type="button"
               className="px-2 py-0.5 rounded text-[#f6465d]"
               onClick={() => {
                 vaultDelete(venue)
-                setMsg('Deleted vault entry')
+                setMsg('Voce vault eliminata')
               }}
             >
-              Delete
+              Elimina
             </button>
           </div>
           {meta.length > 0 && (
             <div className="text-[#848e9c]">
-              Stored:{' '}
-              {meta.map((m) => `${m.venue} (${m.keyHint})`).join(' · ')}
+              Salvate: {meta.map((m) => `${m.venue} (${m.keyHint})`).join(' · ')}
             </div>
           )}
           {msg && <div className="text-[#f0b90b]">{msg}</div>}
@@ -380,8 +391,8 @@ export function ExecutionBar() {
       )}
 
       {showAudit && (
-        <div className="px-2 pb-2 border-t border-[#1e2329] max-h-40 overflow-auto">
-          <div className="flex gap-2 mb-1">
+        <div className="px-3 pb-2 border-t border-[#1e2329] max-h-40 overflow-auto text-[11px]">
+          <div className="flex gap-2 mb-1 pt-1.5">
             <button
               type="button"
               className="text-[#0ecb81]"
@@ -396,7 +407,7 @@ export function ExecutionBar() {
               Export JSON
             </button>
             <button type="button" className="text-[#f6465d]" onClick={() => auditClear()}>
-              Clear
+              Svuota
             </button>
           </div>
           <ul className="font-mono space-y-0.5 text-[#848e9c]">
@@ -411,9 +422,7 @@ export function ExecutionBar() {
         </div>
       )}
 
-      {msg && !showVault && (
-        <div className="px-2 pb-1 text-[#f0b90b]">{msg}</div>
-      )}
+      {msg && !showVault && <div className="px-3 pb-1.5 text-[11px] text-[#f0b90b]">{msg}</div>}
     </div>
   )
 }
