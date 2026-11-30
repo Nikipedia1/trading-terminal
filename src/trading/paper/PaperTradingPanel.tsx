@@ -1,6 +1,5 @@
 /**
- * Paper trading ticket – positions, ticket, exports-friendly tabs.
- * Restored compact implementation (full KuCoin-style UI can be re-expanded).
+ * Paper trading ticket – positions, market ticket, fills, client reports.
  */
 
 import { useMemo, useState } from 'react'
@@ -22,16 +21,27 @@ function fmt(n: number, d = 2): string {
   return n.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d })
 }
 
+function fmtQty(n: number): string {
+  if (!Number.isFinite(n)) return '—'
+  if (n >= 1) return n.toFixed(4)
+  return n.toFixed(6)
+}
+
 export function PaperTradingPanel() {
   const symbol = useMarketStore((s) => s.symbol)
   const lastPrice = useMarketStore((s) => s.lastPrice)
   const positions = usePaperStore((s) => s.positions)
   const fills = usePaperStore((s) => s.fills)
-  const openOrders = usePaperStore((s) => s.openOrders)
+  const orders = usePaperStore((s) => s.orders)
   const account = usePaperStore((s) => s.account)
-  const placeMarket = usePaperStore((s) => s.placeMarket)
+  const placeOrder = usePaperStore((s) => s.placeOrder)
   const closePosition = usePaperStore((s) => s.closePosition)
   const cancelOrder = usePaperStore((s) => s.cancelOrder)
+
+  const openOrders = useMemo(
+    () => orders.filter((o) => o.status === 'open'),
+    [orders]
+  )
 
   const [side, setSide] = useState<PaperSide>('long')
   const [qty, setQty] = useState(0.001)
@@ -44,24 +54,25 @@ export function PaperTradingPanel() {
     [positions]
   )
 
+  const mark = lastPrice && lastPrice > 0 ? lastPrice : 0
+
   const onSubmit = () => {
     setMsg(null)
-    try {
-      const r = placeMarket({
-        symbol: symbol.toUpperCase(),
-        side,
-        qty,
-        leverage: Math.min(MAX_LEVERAGE, Math.max(MIN_LEVERAGE, leverage)),
-        price: lastPrice || 0,
-      })
-      if (r && typeof r === 'object' && 'error' in r && (r as { error?: string }).error) {
-        setMsg(String((r as { error?: string }).error))
-      } else {
-        setMsg('Ordine paper inviato')
-      }
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : 'Errore')
+    if (!mark) {
+      setMsg('Prezzo non disponibile — avvia live')
+      return
     }
+    const r = placeOrder({
+      symbol: symbol.toUpperCase(),
+      side,
+      type: 'market',
+      qty,
+      leverage: Math.min(MAX_LEVERAGE, Math.max(MIN_LEVERAGE, leverage)),
+      markPrice: mark,
+      marginMode: 'cross',
+    })
+    if (!r.ok) setMsg(r.error)
+    else setMsg('Ordine paper inviato')
   }
 
   return (
@@ -98,7 +109,7 @@ export function PaperTradingPanel() {
             Short
           </button>
         </div>
-        <div className="flex gap-2 items-center">
+        <div className="flex gap-2 items-center flex-wrap">
           <label className="text-[#848e9c] text-[11px] flex items-center gap-1">
             Qty
             <input
@@ -181,7 +192,7 @@ export function PaperTradingPanel() {
                     <button
                       type="button"
                       className="text-[#f6465d] underline text-[10px]"
-                      onClick={() => closePosition(p.id, lastPrice || p.entryPrice)}
+                      onClick={() => closePosition(p.id, mark || p.entryPrice)}
                     >
                       Close
                     </button>
@@ -241,10 +252,4 @@ export function PaperTradingPanel() {
       </div>
     </div>
   )
-}
-
-function fmtQty(n: number): string {
-  if (!Number.isFinite(n)) return '—'
-  if (n >= 1) return n.toFixed(4)
-  return n.toFixed(6)
 }
