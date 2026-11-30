@@ -40,6 +40,15 @@
   --yellow: var(--nacs-gold);
 }
 
+/* Landing page: allow wheel scroll (desk keeps body locked) */
+html.nacs-landing-scroll,
+html.nacs-landing-scroll body,
+html.nacs-landing-scroll #root {
+  overflow: auto !important;
+  height: auto !important;
+  min-height: 100%;
+}
+
 html, body, #root {
   height: 100%;
   margin: 0;
