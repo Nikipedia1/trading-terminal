@@ -1,5 +1,6 @@
 /**
  * Layout store – multi-panel desk: charts + movable widgets on one grid.
+ * Default = pro trading session (chart + book + tape + order block).
  */
 
 import { create } from 'zustand'
@@ -76,8 +77,41 @@ const DEFAULT_CHART: ChartPanelConfig = {
   syncGroup: null,
 }
 
-function defaultLayout(): GridLayoutItem[] {
-  return [{ i: DEFAULT_CHART.id, x: 0, y: 0, w: 8, h: 16, minW: 4, minH: 8 }]
+/** Stable widget ids for the pro desk (layout keys). */
+const PRO_BOOK_ID = 'w-book'
+const PRO_TAPE_ID = 'w-tape'
+const PRO_OB_ID = 'w-orderblock'
+
+function proWidgets(): WidgetPanelConfig[] {
+  return [
+    { id: PRO_BOOK_ID, kind: 'book', title: WIDGET_META.book.title },
+    { id: PRO_TAPE_ID, kind: 'tape', title: WIDGET_META.tape.title },
+    { id: PRO_OB_ID, kind: 'orderblock', title: WIDGET_META.orderblock.title },
+  ]
+}
+
+/**
+ * Pro session layout (12-col grid):
+ *   [ Chart 9×16 ] [ Book 3×8 ]
+ *   [            ] [ Tape 3×8 ]
+ *   [ Order Block 12×11       ]
+ */
+function proDeskLayout(): GridLayoutItem[] {
+  return [
+    { i: DEFAULT_CHART.id, x: 0, y: 0, w: 9, h: 16, minW: 5, minH: 10 },
+    { i: PRO_BOOK_ID, x: 9, y: 0, w: 3, h: 8, minW: 2, minH: 5 },
+    { i: PRO_TAPE_ID, x: 9, y: 8, w: 3, h: 8, minW: 2, minH: 4 },
+    { i: PRO_OB_ID, x: 0, y: 16, w: 12, h: 11, minW: 4, minH: 8 },
+  ]
+}
+
+function proDeskState() {
+  return {
+    panels: [DEFAULT_CHART] as ChartPanelConfig[],
+    widgets: proWidgets(),
+    layout: proDeskLayout(),
+    primaryPanelId: DEFAULT_CHART.id,
+  }
 }
 
 interface LayoutState {
@@ -93,6 +127,7 @@ interface LayoutState {
   addWidget: (kind: WidgetKind) => void
   removeWidget: (id: string) => void
   resetLayout: () => void
+  applyProDesk: () => void
   applyDesk: (
     panels: ChartPanelConfig[],
     widgets: WidgetPanelConfig[],
@@ -100,11 +135,13 @@ interface LayoutState {
   ) => void
 }
 
+const initial = proDeskState()
+
 export const useLayoutStore = create<LayoutState>((set, get) => ({
-  panels: [DEFAULT_CHART],
-  widgets: [],
-  layout: defaultLayout(),
-  primaryPanelId: DEFAULT_CHART.id,
+  panels: initial.panels,
+  widgets: initial.widgets,
+  layout: initial.layout,
+  primaryPanelId: initial.primaryPanelId,
 
   setLayout: (layout) => set({ layout }),
 
@@ -188,13 +225,9 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     }))
   },
 
-  resetLayout: () =>
-    set({
-      panels: [DEFAULT_CHART],
-      widgets: [],
-      layout: defaultLayout(),
-      primaryPanelId: DEFAULT_CHART.id,
-    }),
+  resetLayout: () => set(proDeskState()),
+
+  applyProDesk: () => set(proDeskState()),
 
   applyDesk: (panels, widgets, layout) =>
     set({
