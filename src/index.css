@@ -57,7 +57,7 @@ html, body, #root {
   color: var(--nacs-text);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -81,7 +81,8 @@ button, a, [role='button'] {
     border-color var(--nacs-duration) var(--nacs-ease),
     color var(--nacs-duration) var(--nacs-ease),
     opacity var(--nacs-duration) var(--nacs-ease),
-    transform 100ms var(--nacs-ease);
+    transform 100ms var(--nacs-ease),
+    box-shadow var(--nacs-duration) var(--nacs-ease);
 }
 button:active:not(:disabled),
 [role='button']:active:not(:disabled) {
@@ -130,7 +131,6 @@ html[data-density='scalp'] .density-compact {
 }
 html[data-density='scalp'] .grid.grid-cols-3 { grid-template-columns: 1fr 280px; }
 
-/* Grid: fast drag / resize */
 .react-grid-layout {
   position: relative;
   transition: height 160ms var(--nacs-ease-out);
@@ -353,4 +353,137 @@ header.nacs-app-header,
   border-radius: 999px;
   background: var(--nacs-green);
   animation: nacs-pulse-soft 1.8s var(--nacs-ease) infinite;
+}
+
+/* ——— nacs-polish: focus, empty, type, a11y ——— */
+.nacs-polish-focus:focus-visible,
+.nacs-desk button:focus-visible,
+.nacs-desk a:focus-visible,
+.nacs-desk input:focus-visible,
+.nacs-desk select:focus-visible,
+.nacs-desk textarea:focus-visible,
+.nacs-desk [tabindex]:focus-visible {
+  outline: 2px solid rgba(240, 185, 11, 0.55);
+  outline-offset: 2px;
+}
+
+.nacs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.2;
+  transition:
+    background-color 140ms var(--nacs-ease),
+    border-color 140ms var(--nacs-ease),
+    color 140ms var(--nacs-ease),
+    transform 100ms var(--nacs-ease),
+    box-shadow 140ms var(--nacs-ease);
+}
+.nacs-btn:active:not(:disabled) { transform: scale(0.97); }
+.nacs-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.nacs-btn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: var(--nacs-muted);
+}
+.nacs-btn-ghost:hover:not(:disabled) {
+  color: var(--nacs-text);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.nacs-btn-primary {
+  border: 1px solid transparent;
+  background: linear-gradient(90deg, #f0b90b, #e0a800);
+  color: #0b0e11;
+}
+.nacs-btn-primary:hover:not(:disabled) {
+  box-shadow: 0 4px 16px rgba(240, 185, 11, 0.25);
+}
+
+.nacs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5rem;
+  padding: 1.5rem 1rem;
+  min-height: 7rem;
+  color: var(--nacs-muted);
+}
+
+.nacs-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.07) 50%,
+    rgba(255, 255, 255, 0.03) 100%
+  );
+  background-size: 200% 100%;
+  animation: nacs-shimmer 1.2s ease-in-out infinite;
+  border-radius: 6px;
+}
+@keyframes nacs-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+.nacs-tooltip {
+  position: relative;
+}
+.nacs-tooltip[data-tip]:hover::after,
+.nacs-tooltip[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 80;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  max-width: 16rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #eaecef;
+  background: #12161c;
+  border: 1px solid #2b3139;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.nacs-desk {
+  font-feature-settings: 'ss01' 1, 'cv01' 1;
+  -webkit-font-smoothing: antialiased;
+}
+.nacs-desk .nacs-widget-title {
+  letter-spacing: 0.06em;
+  font-size: 0.65rem;
+}
+
+.nacs-skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.5rem 0.75rem;
+  background: #f0b90b;
+  color: #0b0e11;
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 0 0 8px 0;
+}
+.nacs-skip:focus {
+  left: 0;
+}
+
+.nacs-status-pulse {
+  animation: nacs-pulse-soft 1.6s var(--nacs-ease) infinite;
 }
