@@ -81,6 +81,15 @@ export function OnboardingChecklist() {
       s.exchange = true
       changed = true
     }
+    // Desk pro (chart + book + tape + OB) counts as workspace setup
+    if (
+      widgets.some((w) => w.kind === 'orderblock') &&
+      widgets.some((w) => w.kind === 'book') &&
+      !s.workspace
+    ) {
+      s.workspace = true
+      changed = true
+    }
     if (changed) {
       save(s)
       setState({ ...s })
@@ -133,11 +142,11 @@ export function OnboardingChecklist() {
                   useMarketStore.getState().startLive()
                 }
                 if (it.key === 'workspace') {
+                  useLayoutStore.getState().applyProDesk()
                   markChecklist('workspace')
                   reload()
                 }
                 if (it.key !== 'workspace') {
-                  // mark after interaction for risk
                   if (it.key === 'risk') markChecklist('risk')
                   reload()
                 }
@@ -157,7 +166,8 @@ export function OnboardingChecklist() {
           setState(s)
         }}
       >
-        {allDone ? '✓ ' : ''}{t('checklist.dismiss')}
+        {allDone ? '✓ ' : ''}
+        {t('checklist.dismiss')}
       </button>
     </div>
   )
