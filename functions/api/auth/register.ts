@@ -19,7 +19,7 @@ import {
 } from './_shared'
 
 export const onRequestOptions: PagesFunction<Env> = async (ctx) =>
-  new Response(null, { status: 204, headers: cors(ctx.request) })
+  new Response(null, { status: 204, headers: cors(ctx.request, undefined, ctx.env) })
 
 function cleanStr(v: unknown, max: number): string | undefined {
   if (typeof v !== 'string') return undefined
@@ -32,22 +32,29 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
   const { env, request } = ctx
   if (!env.WORKSPACE_KV) return bad('KV not configured', 503, request)
 
+  const open = (env as { REGISTRATION_OPEN?: string }).REGISTRATION_OPEN
+  const usersPreview = await listUsers(env.WORKSPACE_KV)
+  const isFirst = usersPreview.length === 0
+  if (open === '0' && !isFirst) {
+    return bad('registrazione chiusa', 403, request)
+  }
+  if (isFirst) {
+    const boot = (env as { ADMIN_BOOTSTRAP_SECRET?: string }).ADMIN_BOOTSTRAP_SECRET?.trim()
+    if (boot) {
+      const hdr = request.headers.get('X-Admin-Bootstrap') || ''
+      if (hdr !== boot) {
+        return bad('bootstrap secret required for first admin', 403, request)
+      }
+    }
+  }
+
   const ip = clientIp(request)
   const rl = await checkRateLimit(env.WORKSPACE_KV, `register:ip:${ip}`, 5, 3600)
   if (!rl.ok) {
-    return bad(`rate limit exceeded – retry in ${rl.retryAfterSec}s`, 429, request)
+    return bad(`rate limit – retry in ${rl.retryAfterSec}s`, 429, request)
   }
 
-  const bodyRes = await readJsonBody<{
-    email?: string
-    password?: string
-    fullName?: string
-    company?: string
-    phone?: string
-    telegramUsername?: string
-    acceptTerms?: boolean
-    acceptRisk?: boolean
-  }>(request)
+  const bodyRes = await readJsonBody<Record<string, unknown>>(request)
   if (!bodyRes.ok) return bodyRes.response
   const body = bodyRes.data
 
@@ -81,9 +88,6 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
 
   const existing = await getUserByEmail(env.WORKSPACE_KV, email)
   if (existing) return bad('email già registrata', 409, request)
-
-  const users = await listUsers(env.WORKSPACE_KV)
-  const isFirst = users.length === 0
 
   const { salt, passwordHash } = await hashPassword(String(body.password))
   const now = Date.now()
