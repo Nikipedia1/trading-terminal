@@ -49,26 +49,72 @@ export function PlansPanel() {
     }
   }, [])
 
+  // PayPal return: ?billing=success&plan=pro&token=ORDER_ID&PayerID=...
   useEffect(() => {
+    if (authStatus !== 'authenticated') return
+
     const q = new URLSearchParams(window.location.search)
     const billing = q.get('billing')
-    if (billing === 'success') {
-      setInfo('Pagamento ricevuto. Aggiornamento piano in corso…')
-      void refreshMe?.().then(() => {
-        setInfo('Piano aggiornato. Grazie.')
-      })
-      // clean query
-      const url = new URL(window.location.href)
-      url.searchParams.delete('billing')
-      url.searchParams.delete('plan')
-      window.history.replaceState({}, '', url.pathname + url.search)
-    } else if (billing === 'cancel') {
+    const token = q.get('token') // PayPal order id
+    const planFromUrl = q.get('plan')
+
+    if (billing === 'cancel') {
       setInfo('Pagamento annullato.')
       const url = new URL(window.location.href)
       url.searchParams.delete('billing')
       window.history.replaceState({}, '', url.pathname + url.search)
+      return
     }
-  }, [refreshMe])
+
+    if (billing !== 'success' && !token) return
+
+    let cancelled = false
+    void (async () => {
+      setInfo('Pagamento ricevuto. Conferma in corso…')
+      try {
+        if (token) {
+          const res = await fetch('/api/billing/confirm', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              provider: 'paypal',
+              orderId: token,
+              planId: planFromUrl || undefined,
+            }),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) {
+            if (!cancelled) {
+              setError(String(data.error || 'Conferma pagamento non riuscita'))
+              setInfo(null)
+            }
+          } else if (data.planId) {
+            setPlan(data.planId as PlanId)
+            if (!cancelled) setInfo(`Piano aggiornato: ${String(data.planId).toUpperCase()}`)
+          }
+        }
+        await refreshMe?.()
+        if (!cancelled && !token) setInfo('Sessione aggiornata.')
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : 'Errore conferma')
+          setInfo(null)
+        }
+      } finally {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('billing')
+        url.searchParams.delete('plan')
+        url.searchParams.delete('token')
+        url.searchParams.delete('PayerID')
+        window.history.replaceState({}, '', url.pathname + url.search)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [authStatus, refreshMe, setPlan])
 
   const startCheckout = useCallback(
     async (target: Exclude<PlanId, 'free'>, provider: Provider) => {
