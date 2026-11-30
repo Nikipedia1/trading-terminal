@@ -1,24 +1,24 @@
 /**
- * Link Telegram for OTP delivery – generates one-time code + deep link.
- * Admin can register setWebhook using TELEGRAM_BOT_TOKEN already on Cloudflare.
+ * Telegram link for OTP — product UI for users; admin tools behind disclosure.
  */
 
 import { useCallback, useEffect, useState } from 'react'
 import { useAuthStore } from './authStore'
 
 function apiError(data: { error?: string }, res: Response): string {
-  const raw = (data?.error || res.statusText || 'error').toString()
+  const raw = (data?.error || res.statusText || 'errore').toString()
   if (res.status === 401 || /unauthorized/i.test(raw)) {
-    return (
-      'Sessione non valida su questo dominio. Fai Logout (in alto a destra) e Login di nuovo ' +
-      'sulla stessa URL (es. trading-terminal-019.pages.dev), poi riprova.'
-    )
+    return 'Sessione scaduta. Esci e accedi di nuovo su questo stesso indirizzo, poi riprova.'
   }
   if (res.status === 403 || /csrf/i.test(raw)) {
-    return 'Blocco CSRF – ricarica la pagina e riprova dalla stessa scheda (non da estensioni).'
+    return 'Sessione non valida. Ricarica la pagina e riprova.'
   }
-  if (res.status === 503 && /TELEGRAM_BOT_TOKEN/i.test(raw)) {
-    return 'TELEGRAM_BOT_TOKEN non configurato su Cloudflare (Secret) – salva e Redeploy.'
+  if (res.status === 503 && /TELEGRAM/i.test(raw)) {
+    return 'Servizio Telegram non configurato. Contatta l’amministratore.'
+  }
+  // Never surface raw secret names to end users
+  if (/TOKEN|SECRET|CLOUDFLARE|WEBHOOK/i.test(raw) && !/webhook impostato|webhook attivo/i.test(raw)) {
+    return 'Operazione non disponibile al momento. Riprova più tardi o contatta il supporto.'
   }
   return raw
 }
@@ -26,14 +26,14 @@ function apiError(data: { error?: string }, res: Response): string {
 export function TelegramLinkCard() {
   const status = useAuthStore((s) => s.status)
   const role = useAuthStore((s) => s.user?.role)
+  const isAdmin = role === 'admin'
   const [linked, setLinked] = useState(false)
-  const [chatId, setChatId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [deepLink, setDeepLink] = useState<string | null>(null)
   const [code, setCode] = useState<string | null>(null)
-  const [instructions, setInstructions] = useState<string | null>(null)
-  const [setupMsg, setSetupMsg] = useState<string | null>(null)
+  const [setupOk, setSetupOk] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
 
   const refresh = useCallback(async () => {
     if (status !== 'authenticated') return
@@ -42,8 +42,11 @@ export function TelegramLinkCard() {
       const data = await res.json().catch(() => ({}))
       if (res.ok) {
         setLinked(Boolean(data.linked))
-        setChatId(data.telegramChatId || null)
         setError(null)
+        if (data.linked) {
+          setDeepLink(null)
+          setCode(null)
+        }
       } else if (res.status === 401) {
         setError(apiError(data, res))
       }
@@ -75,9 +78,8 @@ export function TelegramLinkCard() {
       }
       setCode(data.code || null)
       setDeepLink(data.deepLink || null)
-      setInstructions(data.instructions || null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'network error')
+      setError(e instanceof Error ? e.message : 'Errore di rete')
     } finally {
       setBusy(false)
     }
@@ -97,11 +99,10 @@ export function TelegramLinkCard() {
         return
       }
       setLinked(false)
-      setChatId(null)
       setDeepLink(null)
       setCode(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'network error')
+      setError(e instanceof Error ? e.message : 'Errore di rete')
     } finally {
       setBusy(false)
     }
@@ -110,7 +111,7 @@ export function TelegramLinkCard() {
   const registerWebhook = async () => {
     setBusy(true)
     setError(null)
-    setSetupMsg(null)
+    setSetupOk(false)
     try {
       const res = await fetch('/api/telegram/setup-webhook', {
         method: 'POST',
@@ -123,11 +124,9 @@ export function TelegramLinkCard() {
         setError(apiError(data, res))
         return
       }
-      setSetupMsg(
-        `Webhook OK: ${data.webhookUrl || ''} ${data.description ? '· ' + data.description : ''}`
-      )
+      setSetupOk(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'network error')
+      setError(e instanceof Error ? e.message : 'Errore di rete')
     } finally {
       setBusy(false)
     }
@@ -136,64 +135,66 @@ export function TelegramLinkCard() {
   if (status !== 'authenticated') return null
 
   return (
-    <div className="rounded-lg border border-[#2b3139] bg-[#0d1117] p-3 space-y-2 text-[11px] text-[#eaecef]">
-      <div className="flex items-center gap-2">
-        <span className="font-semibold text-[#229ED9]">Telegram · OTP</span>
+    <div className="rounded-xl border border-[#2b3139] bg-[#0d1117] p-3.5 space-y-2.5 text-[12px] text-[#eaecef]">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="font-semibold text-[#eaecef]">Telegram</span>
         {linked ? (
-          <span className="text-[9px] px-1.5 rounded bg-[#0ecb81]/15 text-[#0ecb81]">collegato</span>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0ecb81]/15 text-[#0ecb81] font-medium">
+            Collegato
+          </span>
         ) : (
-          <span className="text-[9px] px-1.5 rounded bg-[#1e2329] text-[#848e9c]">non collegato</span>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#1e2329] text-[#848e9c] font-medium">
+            Non collegato
+          </span>
         )}
       </div>
-      <p className="text-[10px] text-[#848e9c] leading-relaxed">
-        Collega il bot una volta: gli OTP di reset password arriveranno in chat Telegram. Nessun chat ID da
-        copiare a mano.
+
+      <p className="text-[11px] text-[#848e9c] leading-relaxed">
+        {linked
+          ? 'I codici OTP per il reset password vengono inviati in chat Telegram.'
+          : 'Collega Telegram una sola volta: riceverai i codici OTP di sicurezza in chat, senza copiare ID.'}
       </p>
-      {linked && chatId && (
-        <p className="text-[9px] text-[#5e6673]">chat id: {chatId}</p>
-      )}
+
       {error && (
-        <p className="text-[10px] text-[#f6465d] border border-[#f6465d]/30 rounded px-2 py-1">{error}</p>
+        <p className="text-[11px] text-[#f6465d] border border-[#f6465d]/25 rounded-lg px-2.5 py-1.5">{error}</p>
       )}
-      {setupMsg && (
-        <p className="text-[10px] text-[#0ecb81] border border-[#0ecb81]/30 rounded px-2 py-1 break-all">
-          {setupMsg}
-        </p>
-      )}
-      {code && (
-        <div className="rounded border border-[#229ED9]/30 bg-[#0b1520] px-2 py-1.5 space-y-1">
-          <p className="text-[10px] text-[#848e9c]">
-            Codice (15 min): <span className="text-[#eaecef] font-mono">{code}</span>
+
+      {code && !linked && (
+        <div className="rounded-lg border border-[#229ED9]/25 bg-[#0b1520] px-3 py-2 space-y-2">
+          <p className="text-[11px] text-[#848e9c]">
+            Link valido 15 minuti. Apri Telegram e premi <span className="text-[#eaecef]">Start</span> sul bot.
           </p>
-          {instructions && <p className="text-[10px] text-[#5e6673]">{instructions}</p>}
-          {deepLink && (
+          {deepLink ? (
             <a
               href={deepLink}
               target="_blank"
               rel="noreferrer"
-              className="inline-block mt-1 px-2 py-1 rounded bg-[#229ED9] text-[#0b0e11] font-semibold text-[10px]"
+              className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[#229ED9] text-[#0b0e11] font-semibold text-[11px]"
             >
               Apri Telegram e collega
             </a>
+          ) : (
+            <p className="text-[11px] font-mono text-[#eaecef]">/start {code}</p>
           )}
           <button
             type="button"
-            className="block text-[9px] text-[#848e9c] underline mt-1"
+            className="block text-[10px] text-[#848e9c] underline"
             onClick={() => void refresh()}
           >
-            Ho premuto Start – aggiorna stato
+            Ho premuto Start — aggiorna stato
           </button>
         </div>
       )}
-      <div className="flex flex-wrap gap-1.5">
+
+      <div className="flex flex-wrap gap-2">
         {!linked && (
           <button
             type="button"
             disabled={busy}
             onClick={() => void generate()}
-            className="px-2 py-1 rounded bg-[#229ED9]/20 text-[#229ED9] border border-[#229ED9]/40 text-[10px] font-semibold disabled:opacity-50"
+            className="px-3 py-1.5 rounded-lg bg-[#229ED9]/15 text-[#229ED9] border border-[#229ED9]/35 text-[11px] font-semibold disabled:opacity-50"
           >
-            {busy ? '…' : 'Genera link bot'}
+            {busy ? '…' : 'Collega Telegram'}
           </button>
         )}
         {linked && (
@@ -201,34 +202,50 @@ export function TelegramLinkCard() {
             type="button"
             disabled={busy}
             onClick={() => void unlink()}
-            className="px-2 py-1 rounded border border-[#2b3139] text-[10px] text-[#848e9c] hover:text-[#eaecef]"
+            className="px-3 py-1.5 rounded-lg border border-[#2b3139] text-[11px] text-[#848e9c] hover:text-[#eaecef]"
           >
-            Scollega Telegram
+            Scollega
           </button>
         )}
         <button
           type="button"
-          className="px-2 py-1 rounded border border-[#2b3139] text-[10px] text-[#5e6673]"
+          className="px-3 py-1.5 rounded-lg border border-[#2b3139] text-[11px] text-[#5e6673] hover:text-[#848e9c]"
           onClick={() => void refresh()}
         >
-          Refresh
+          Aggiorna
         </button>
-        {role === 'admin' && (
+      </div>
+
+      {isAdmin && (
+        <div className="pt-1 border-t border-[#1e2329]">
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void registerWebhook()}
-            className="px-2 py-1 rounded border border-[#f0b90b]/40 text-[#f0b90b] text-[10px] font-semibold disabled:opacity-50"
+            className="text-[10px] text-[#5e6673] hover:text-[#848e9c]"
+            onClick={() => setAdminOpen((v) => !v)}
           >
-            Admin: registra webhook
+            {adminOpen ? '▾' : '▸'} Strumenti amministratore
           </button>
-        )}
-      </div>
-      {role === 'admin' && (
-        <p className="text-[9px] text-[#5e6673] leading-relaxed">
-          Prima metti su Cloudflare (Secrets): <code className="text-[#848e9c]">TELEGRAM_BOT_TOKEN</code>,{' '}
-          <code className="text-[#848e9c]">TELEGRAM_BOT_USERNAME</code>. Poi premi "registra webhook" — niente curl.
-        </p>
+          {adminOpen && (
+            <div className="mt-2 space-y-2">
+              <p className="text-[10px] text-[#5e6673] leading-relaxed">
+                Configura il bot lato server, poi registra il webhook una sola volta.
+              </p>
+              {setupOk && (
+                <p className="text-[11px] text-[#0ecb81] border border-[#0ecb81]/25 rounded-lg px-2.5 py-1.5">
+                  Webhook attivo
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void registerWebhook()}
+                className="px-3 py-1.5 rounded-lg border border-[#f0b90b]/35 text-[#f0b90b] text-[11px] font-semibold disabled:opacity-50"
+              >
+                Registra webhook
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
