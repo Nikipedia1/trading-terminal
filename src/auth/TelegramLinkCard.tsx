@@ -6,6 +6,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuthStore } from './authStore'
 
+function apiError(data: { error?: string }, res: Response): string {
+  const raw = (data?.error || res.statusText || 'error').toString()
+  if (res.status === 401 || /unauthorized/i.test(raw)) {
+    return (
+      'Sessione non valida su questo dominio. Fai Logout (in alto a destra) e Login di nuovo ' +
+      'sulla stessa URL (es. trading-terminal-019.pages.dev), poi riprova.'
+    )
+  }
+  if (res.status === 403 || /csrf/i.test(raw)) {
+    return 'Blocco CSRF – ricarica la pagina e riprova dalla stessa scheda (non da estensioni).'
+  }
+  if (res.status === 503 && /TELEGRAM_BOT_TOKEN/i.test(raw)) {
+    return 'TELEGRAM_BOT_TOKEN non configurato su Cloudflare (Secret) – salva e Redeploy.'
+  }
+  return raw
+}
+
 export function TelegramLinkCard() {
   const status = useAuthStore((s) => s.status)
   const role = useAuthStore((s) => s.user?.role)
@@ -22,10 +39,13 @@ export function TelegramLinkCard() {
     if (status !== 'authenticated') return
     try {
       const res = await fetch('/api/auth/telegram-link', { credentials: 'include' })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (res.ok) {
         setLinked(Boolean(data.linked))
         setChatId(data.telegramChatId || null)
+        setError(null)
+      } else if (res.status === 401) {
+        setError(apiError(data, res))
       }
     } catch {
       /* */
@@ -48,9 +68,9 @@ export function TelegramLinkCard() {
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || res.statusText)
+        setError(apiError(data, res))
         return
       }
       setCode(data.code || null)
@@ -71,9 +91,9 @@ export function TelegramLinkCard() {
         method: 'DELETE',
         credentials: 'include',
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || res.statusText)
+        setError(apiError(data, res))
         return
       }
       setLinked(false)
@@ -98,9 +118,9 @@ export function TelegramLinkCard() {
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || res.statusText)
+        setError(apiError(data, res))
         return
       }
       setSetupMsg(
