@@ -7,4 +7,5 @@ export {
   LEGAL_LINKS,
 } from './disclaimers'
 export { DisclaimerBanner } from './DisclaimerBanner'
+export { DeskTrustBar } from './DeskTrustBar'
 export { RbacGate } from './RbacGate'
