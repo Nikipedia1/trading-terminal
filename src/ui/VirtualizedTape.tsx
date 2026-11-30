@@ -1,18 +1,16 @@
 /**
  * Virtualized trade tape – windowed render.
- * Desk widget: live trades from marketStore (primary instrument).
- * Optional trades prop for embedded use.
  */
 
 import { useMemo } from 'react'
 import type { Trade } from '@/types'
 import { useMarketStore } from '@/stores/marketStore'
 import { useVirtualWindow } from './useVirtualWindow'
+import { EmptyState } from '@/ui/EmptyState'
 
 const ROW_H = 18
 
 interface VirtualizedTapeProps {
-  /** If omitted, uses live marketStore.trades */
   trades?: Trade[]
   className?: string
 }
@@ -21,6 +19,7 @@ export function VirtualizedTape({ trades: tradesProp, className = '' }: Virtuali
   const storeTrades = useMarketStore((s) => s.trades)
   const symbol = useMarketStore((s) => s.symbol)
   const status = useMarketStore((s) => s.status)
+  const startLive = useMarketStore((s) => s.startLive)
   const trades = tradesProp ?? storeTrades ?? []
   const total = trades.length
 
@@ -52,9 +51,26 @@ export function VirtualizedTape({ trades: tradesProp, className = '' }: Virtuali
         onScroll={onScroll}
       >
         {total === 0 ? (
-          <div className="px-2 py-6 text-center text-[11px] text-[#5e6673]">
-            Waiting for trades… Start Live on the chart.
-          </div>
+          <EmptyState
+            compact
+            title={status === 'connected' ? 'Nessun trade ancora' : 'Tape in attesa'}
+            description={
+              status === 'connected'
+                ? 'Il mercato non ha ancora stampato trade su questo simbolo.'
+                : 'Avvia il live per ricevere time & sales in tempo reale.'
+            }
+            action={
+              status !== 'connected' ? (
+                <button
+                  type="button"
+                  className="nacs-btn nacs-btn-primary px-3 py-1.5 text-[11px]"
+                  onClick={() => startLive()}
+                >
+                  Avvia live
+                </button>
+              ) : undefined
+            }
+          />
         ) : (
           <div style={{ height: totalHeight, position: 'relative' }}>
             <div style={{ transform: `translateY(${offsetY}px)` }}>
