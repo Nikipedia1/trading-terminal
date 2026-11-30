@@ -97,7 +97,7 @@ const LABELS: Partial<Record<WidgetKind, string>> = {
   plugins: 'Plugins',
   ops: 'Ops',
   admin: 'Admin',
-  plans: 'Plans · Telegram',
+  plans: 'Piani e account',
   tradingdesk: '🏢 Trading Desk',
   opscanner: '📡 Ops Scanner',
 }
@@ -111,6 +111,7 @@ type MenuPos = { top: number; left: number; width: number }
 export function DeskAddControls() {
   const addChartPanel = useLayoutStore((s) => s.addChartPanel)
   const addWidget = useLayoutStore((s) => s.addWidget)
+  const applyProDesk = useLayoutStore((s) => s.applyProDesk)
   const widgets = useLayoutStore((s) => s.widgets)
   const [open, setOpen] = useState(false)
   const [flash, setFlash] = useState<string | null>(null)
@@ -172,7 +173,7 @@ export function DeskAddControls() {
   const pick = (kind: WidgetKind) => {
     addWidget(kind)
     setOpen(false)
-    setFlash(`Added ${labelFor(kind)}`)
+    setFlash(`Aggiunto ${labelFor(kind)}`)
     window.setTimeout(() => setFlash(null), 1800)
   }
 
@@ -197,7 +198,7 @@ export function DeskAddControls() {
               padding: 6,
             }}
           >
-            <p className="px-2 py-1 text-[9px] text-[#5e6673] uppercase tracking-wider">Add panel</p>
+            <p className="px-2 py-1 text-[9px] text-[#5e6673] uppercase tracking-wider">Aggiungi pannello</p>
             {allKinds.map((k) => {
               const n = openCounts.get(k) ?? 0
               return (
@@ -233,11 +234,23 @@ export function DeskAddControls() {
         className="px-2 py-1 rounded border border-[#2b3139] text-[10px] text-[#848e9c] hover:text-[#eaecef]"
         onClick={() => {
           addChartPanel()
-          setFlash('Added chart')
+          setFlash('Chart aggiunto')
           window.setTimeout(() => setFlash(null), 1800)
         }}
       >
         + Chart
+      </button>
+      <button
+        type="button"
+        className="px-2 py-1 rounded border border-[#f0b90b]/35 text-[10px] text-[#f0b90b] hover:bg-[#f0b90b]/10"
+        title="Layout pro: chart + order book + tape + order block"
+        onClick={() => {
+          applyProDesk()
+          setFlash('Desk pro applicato')
+          window.setTimeout(() => setFlash(null), 1800)
+        }}
+      >
+        Desk pro
       </button>
       {flash && <span className="text-[9px] text-[#0ecb81]">{flash}</span>}
       {menu}
