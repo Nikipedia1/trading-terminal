@@ -1,8 +1,5 @@
 /**
- * Order Book widget – Dribbble-inspired movable card UI for the terminal.
- * Layout: solid filled depth mountain + Size | Bid | Ask | Size ladder.
- * Real L2 data only (from marketStore / shared orderBookFeed).
- * Levels are OrderBookLevel { price, qty } — never tuple indices.
+ * Order Book widget – L2 depth ladder + mountain.
  */
 
 import { useMemo, useRef, useEffect } from 'react'
@@ -10,6 +7,7 @@ import { useMarketStore } from '@/stores/marketStore'
 import type { OrderBook, OrderBookLevel } from '@/types'
 import { LargeTradesPanel } from '@/analysis/deepTrades/LargeTradesPanel'
 import { useLayoutStore } from '@/stores/layoutStore'
+import { EmptyState } from '@/ui/EmptyState'
 
 const DEPTH = 8
 const CHART_H = 88
@@ -122,6 +120,8 @@ function LevelRow({
 
 export function OrderBookWidget() {
   const book = useMarketStore((s) => s.orderBook)
+  const status = useMarketStore((s) => s.status)
+  const startLive = useMarketStore((s) => s.startLive)
 
   const bids = useMemo(
     () =>
@@ -157,6 +157,8 @@ export function OrderBookWidget() {
       ? (bids[0].price + asks[0].price) / 2
       : null
 
+  const empty = bids.length === 0 && asks.length === 0
+
   return (
     <div className="h-full flex flex-col bg-[#0b0e11] text-[#eaecef]">
       <div className="px-3 py-1.5 border-b border-[#2b3139] flex items-center justify-between shrink-0">
@@ -167,23 +169,49 @@ export function OrderBookWidget() {
           )}
         </div>
       </div>
-      <div className="border-b border-[#2b3139]/60 shrink-0">
-        <DepthChart book={book} />
-      </div>
-      <div className="grid grid-cols-[1fr_auto_auto_1fr] gap-x-1 px-3 py-1.5 text-[10px] text-[#848e9c] border-b border-[#2b3139]/40 shrink-0">
-        <span className="text-right pr-1">Size</span>
-        <span className="text-right min-w-[52px] text-[#0ecb81]">Bid</span>
-        <span className="text-left min-w-[52px] text-[#f6465d]">Ask</span>
-        <span className="text-left pl-1">Size</span>
-      </div>
-      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1 space-y-0.5">
-        {rows.map((r, i) => (
-          <LevelRow key={i} bid={r.bid} ask={r.ask} maxQty={maxQty} />
-        ))}
-      </div>
-      <div className="px-3 py-1.5 border-t border-[#2b3139] text-[9px] text-[#5e6673] shrink-0">
-        L2 · live · {(book?.bids?.length ?? 0)}+{(book?.asks?.length ?? 0)} levels
-      </div>
+
+      {empty ? (
+        <EmptyState
+          compact
+          title={status === 'connected' ? 'In attesa del book' : 'Book offline'}
+          description={
+            status === 'connected'
+              ? 'Il feed L2 non ha ancora livelli per questo simbolo.'
+              : 'Avvia il live sul chart per ricevere depth bid/ask.'
+          }
+          action={
+            status !== 'connected' ? (
+              <button
+                type="button"
+                className="nacs-btn nacs-btn-primary px-3 py-1.5 text-[11px]"
+                onClick={() => startLive()}
+              >
+                Avvia live
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <div className="border-b border-[#2b3139]/60 shrink-0">
+            <DepthChart book={book} />
+          </div>
+          <div className="grid grid-cols-[1fr_auto_auto_1fr] gap-x-1 px-3 py-1.5 text-[10px] text-[#848e9c] border-b border-[#2b3139]/40 shrink-0">
+            <span className="text-right pr-1">Size</span>
+            <span className="text-right min-w-[52px] text-[#0ecb81]">Bid</span>
+            <span className="text-left min-w-[52px] text-[#f6465d]">Ask</span>
+            <span className="text-left pl-1">Size</span>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1 space-y-0.5">
+            {rows.map((r, i) => (
+              <LevelRow key={i} bid={r.bid} ask={r.ask} maxQty={maxQty} />
+            ))}
+          </div>
+          <div className="px-3 py-1.5 border-t border-[#2b3139] text-[9px] text-[#5e6673] shrink-0">
+            L2 · live · {(book?.bids?.length ?? 0)}+{(book?.asks?.length ?? 0)} levels
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -195,9 +223,11 @@ export function LargeTradesWidget() {
   )
   if (!primary) {
     return (
-      <div className="h-full flex items-center justify-center text-[11px] text-[#5e6673]">
-        No chart panel
-      </div>
+      <EmptyState
+        compact
+        title="Nessun chart"
+        description="Apri un chart o premi Desk pro per il layout di sessione."
+      />
     )
   }
   return (
