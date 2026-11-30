@@ -1,6 +1,6 @@
 /**
  * Status bar: compact SLA for traders; full feed diagnostics behind Advanced.
- * Preference: localStorage nacs-feed-advanced=1
+ * Trust / legal strip always visible underneath.
  */
 
 import { useEffect, useMemo, useState } from 'react'
@@ -12,6 +12,7 @@ import {
 } from '@/data/shared'
 import { evaluateSla } from '@/data/market/feedPolicy'
 import { useMarketStore } from '@/stores/marketStore'
+import { DeskTrustBar } from '@/compliance'
 
 const ADV_KEY = 'nacs-feed-advanced'
 
@@ -196,6 +197,8 @@ export function FeedHealthHud() {
           ))}
         </div>
       )}
+
+      <DeskTrustBar />
     </div>
   )
 }
