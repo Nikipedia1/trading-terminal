@@ -4,87 +4,107 @@ import { BRAND } from '@/brand'
 import { TelegramLinkCard } from '@/auth'
 
 /**
- * Plan picker – commercial matrix. Checkout is external / contact until Stripe is configured.
+ * Account & plans — commercial UI only (no env vars / webhook debug).
  */
 export function PlansPanel() {
   const planId = usePlanStore((s) => s.planId)
   const setPlan = usePlanStore((s) => s.setPlan)
-  const checkout = (import.meta as { env?: Record<string, string> }).env?.VITE_STRIPE_CHECKOUT_URL
+  const checkout = (import.meta as { env?: Record<string, string> }).env?.VITE_STRIPE_CHECKOUT_URL?.trim()
 
   return (
-    <div className="h-full overflow-y-auto p-3 text-[11px] text-[#eaecef] bg-[#0b0e11]">
-      <h2 className="text-sm font-semibold text-[#f0b90b] mb-1">Plans</h2>
-      <p className="text-[#848e9c] mb-3 leading-relaxed">
-        Free = paper desk. Pro / Team unlock live execution paths when you attach exchange keys.
-        Payment provider optional — use Contact or configure <code className="text-[#f0b90b]">VITE_STRIPE_CHECKOUT_URL</code>.
+    <div className="h-full overflow-y-auto p-4 text-[12px] text-[#eaecef] bg-[#0b0e11]">
+      <h2 className="text-[15px] font-semibold text-[#f0b90b] mb-1 tracking-tight">Piani e account</h2>
+      <p className="text-[#848e9c] mb-4 leading-relaxed text-[11px] max-w-[52rem]">
+        Free include desk in paper e dati di mercato pubblici. Pro e Team sbloccano percorsi di esecuzione live
+        quando colleghi le chiavi exchange. Il piano attivo sul client è indicato sotto; l’upgrade commerciale
+        si richiede al team.
       </p>
-      <div className="mb-3">
+
+      <section className="mb-5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5e6673] mb-2">
+          Notifiche di sicurezza
+        </h3>
         <TelegramLinkCard />
-      </div>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {PLAN_ORDER.map((id) => {
-          const p = PLANS[id]
-          const active = planId === id
-          return (
-            <div
-              key={id}
-              className={
-                'rounded-lg border p-3 flex flex-col gap-2 ' +
-                (active ? 'border-[#f0b90b] bg-[#1a1508]' : 'border-[#2b3139] bg-[#0d1117]')
-              }
-            >
-              <div className="flex justify-between items-baseline">
-                <span className="font-semibold">{p.name}</span>
-                <span className="text-[#f0b90b]">{p.priceLabel}</span>
-              </div>
-              <p className="text-[#848e9c] text-[10px] leading-snug">{p.blurb}</p>
-              <ul className="text-[10px] text-[#c8cdd3] space-y-0.5 flex-1">
-                {p.features.map((f) => (
-                  <li key={f}>· {f}</li>
-                ))}
-              </ul>
-              <button
-                type="button"
+      </section>
+
+      <section>
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5e6673] mb-2">
+          Piani disponibili
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {PLAN_ORDER.map((id) => {
+            const p = PLANS[id]
+            const active = planId === id
+            return (
+              <div
+                key={id}
                 className={
-                  'w-full py-1.5 rounded text-[11px] font-semibold ' +
+                  'rounded-xl border p-3.5 flex flex-col gap-2 ' +
                   (active
-                    ? 'bg-[#0ecb81]/20 text-[#0ecb81]'
-                    : 'bg-[#f0b90b] text-[#0b0e11] hover:bg-[#fcd535]')
+                    ? 'border-[#f0b90b]/70 bg-[#1a1508] shadow-[0_0_24px_rgba(240,185,11,0.08)]'
+                    : 'border-[#2b3139] bg-[#0d1117]')
                 }
-                onClick={() => setPlan(id)}
               >
-                {active ? 'Current plan' : `Use ${p.name}`}
-              </button>
-            </div>
-          )
-        })}
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2 text-[10px]">
+                <div className="flex justify-between items-baseline gap-2">
+                  <span className="font-semibold text-[13px]">{p.name}</span>
+                  <span className="text-[#f0b90b] font-semibold text-[12px]">{p.priceLabel}</span>
+                </div>
+                <p className="text-[#848e9c] text-[11px] leading-snug">{p.blurb}</p>
+                <ul className="text-[11px] text-[#c8cdd3] space-y-1 flex-1">
+                  {p.features.map((f) => (
+                    <li key={f} className="flex gap-1.5">
+                      <span className="text-[#0ecb81] font-bold shrink-0">✓</span>
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className={
+                    'w-full py-2 rounded-lg text-[12px] font-semibold transition ' +
+                    (active
+                      ? 'bg-[#0ecb81]/15 text-[#0ecb81] border border-[#0ecb81]/30'
+                      : 'bg-[#f0b90b] text-[#0b0e11] hover:bg-[#fcd535]')
+                  }
+                  onClick={() => setPlan(id)}
+                >
+                  {active ? 'Piano attivo' : `Seleziona ${p.name}`}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      </section>
+
+      <div className="mt-5 flex flex-wrap gap-2 text-[11px]">
         {checkout ? (
           <a
             href={checkout}
             target="_blank"
             rel="noreferrer"
-            className="px-2 py-1 rounded border border-[#f0b90b]/50 text-[#f0b90b]"
+            className="px-3 py-1.5 rounded-lg border border-[#f0b90b]/50 text-[#f0b90b] font-semibold hover:bg-[#f0b90b]/10"
           >
-            Checkout
+            Vai al pagamento
           </a>
         ) : (
           <a
             href={`mailto:${BRAND.supportEmail}?subject=NACS%20Lab%20Pro%2FTeam`}
-            className="px-2 py-1 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
+            className="px-3 py-1.5 rounded-lg border border-[#f0b90b]/40 text-[#f0b90b] font-semibold hover:bg-[#f0b90b]/10"
           >
-            Contact sales
+            Richiedi Pro / Team
           </a>
         )}
-        <a href={BRAND.pricingUrl} className="px-2 py-1 rounded border border-[#2b3139] text-[#848e9c]">
-          Full pricing page
-        </a>
-        <a href={BRAND.roadmapUrl} className="px-2 py-1 rounded border border-[#2b3139] text-[#848e9c]">
-          Roadmap
-        </a>
+        {BRAND.pricingUrl && BRAND.pricingUrl !== '#' && (
+          <a
+            href={BRAND.pricingUrl}
+            className="px-3 py-1.5 rounded-lg border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
+          >
+            Dettaglio prezzi
+          </a>
+        )}
       </div>
-      <p className="mt-3 text-[9px] text-[#5e6673] leading-relaxed">{BRAND.legalNote}</p>
+
+      <p className="mt-4 text-[10px] text-[#5e6673] leading-relaxed max-w-[40rem]">{BRAND.legalNote}</p>
     </div>
   )
 }
