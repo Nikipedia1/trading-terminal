@@ -7,19 +7,16 @@
 export interface Env {
   WORKSPACE_KV: KVNamespace
   AUTH_SECRET?: string
-  /** Set to "1" to allow Authorization: Bearer session tokens */
   AUTH_ALLOW_BEARER?: string
-  /** Telegram Bot API token – OTP delivery */
   TELEGRAM_BOT_TOKEN?: string
+  CORS_ORIGINS?: string
+  PUBLIC_APP_URL?: string
+  REGISTRATION_OPEN?: string
+  ADMIN_BOOTSTRAP_SECRET?: string
 }
 
-/** Desk RBAC role (server-side). */
 export type UserRole = 'viewer' | 'user' | 'risk' | 'admin'
-
-/** Commercial plan – admin can set after payment. */
 export type PlanId = 'free' | 'pro' | 'team'
-
-/** Learning / product tier label. */
 export type UserLevel = 'base' | 'corso' | 'premium'
 
 export interface UserRecord {
@@ -28,19 +25,14 @@ export interface UserRecord {
   salt: string
   passwordHash: string
   role: UserRole
-  /** Billing plan – free until admin upgrades after payment */
   planId?: PlanId
-  /** Product / course level */
   level?: UserLevel
   createdAt: number
   updatedAt: number
   disabled?: boolean
-  /** Optional note when admin changes plan (e.g. payment ref) */
   planNote?: string
   planUpdatedAt?: number
-  /** Telegram chat id for OTP / alerts (numeric string) */
   telegramChatId?: string
-  /** Profile from registration */
   fullName?: string
   company?: string
   phone?: string
@@ -65,15 +57,40 @@ export const VALID_PLANS: PlanId[] = ['free', 'pro', 'team']
 export const VALID_LEVELS: UserLevel[] = ['base', 'corso', 'premium']
 
 export function cors(request: Request, extra?: HeadersInit): HeadersInit {
-  const origin = request.headers.get('Origin') || '*'
-  return {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Auth-Bearer',
-    'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Max-Age': '86400',
-    ...extra,
+  const origin = request.headers.get('Origin')
+  let allowOrigin = ''
+  try {
+    const reqOrigin = new URL(request.url).origin
+    if (origin && origin === reqOrigin) {
+      allowOrigin = origin
+    } else if (
+      origin &&
+      /^https:\/\/[a-z0-9.-]+\.pages\.dev$/i.test(origin) &&
+      /^https:\/\/[a-z0-9.-]+\.pages\.dev$/i.test(reqOrigin)
+    ) {
+      allowOrigin = origin
+    } else if (origin && /^(http:\/\/localhost|http:\/\/127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+      allowOrigin = origin
+    }
+  } catch {
+    allowOrigin = ''
   }
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers':
+      'Content-Type, Authorization, X-Auth-Bearer, X-Requested-With, X-Admin-Bootstrap',
+    'Access-Control-Max-Age': '86400',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'DENY',
+    ...(extra as Record<string, string>),
+  }
+  if (allowOrigin) {
+    headers['Access-Control-Allow-Origin'] = allowOrigin
+    headers['Access-Control-Allow-Credentials'] = 'true'
+    headers['Vary'] = 'Origin'
+  }
+  return headers
 }
 
 export function json(
@@ -268,7 +285,7 @@ export function publicUser(u: UserRecord) {
     disabled: !!u.disabled,
     planNote: u.planNote || null,
     planUpdatedAt: u.planUpdatedAt || null,
-    telegramChatId: u.telegramChatId || null,
+    telegramLinked: Boolean(u.telegramChatId),
     fullName: u.fullName || null,
     company: u.company || null,
     phone: u.phone || null,
@@ -316,7 +333,6 @@ export async function destroySession(
   await kv.delete(sessionKey(token))
 }
 
-/** Prefer HttpOnly cookie. Bearer only if AUTH_ALLOW_BEARER=1 or X-Auth-Bearer: 1. */
 export function extractToken(
   request: Request,
   env?: { AUTH_ALLOW_BEARER?: string }
@@ -337,7 +353,6 @@ export function extractToken(
   return null
 }
 
-/** CSRF defense-in-depth for cookie-authenticated mutations. */
 export function assertCsrf(request: Request): Response | null {
   const method = request.method.toUpperCase()
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return null
@@ -480,7 +495,6 @@ export function clientIp(request: Request): string {
   )
 }
 
-/** Send a text message via Telegram Bot API. Returns true if delivered. */
 export async function sendTelegramMessage(
   env: Env,
   chatId: string,
