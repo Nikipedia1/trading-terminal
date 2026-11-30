@@ -1,24 +1,127 @@
-import { PLAN_ORDER, PLANS } from './plans'
+import { useCallback, useEffect, useState } from 'react'
+import { PLAN_ORDER, PLANS, type PlanId } from './plans'
 import { usePlanStore } from './planStore'
 import { BRAND } from '@/brand'
 import { TelegramLinkCard } from '@/auth'
+import { useAuthStore } from '@/auth/authStore'
 
-/**
- * Account & plans — commercial UI only (no env vars / webhook debug).
- */
+type Provider = 'stripe' | 'paypal' | 'crypto'
+
+interface ProvidersState {
+  stripe: boolean
+  paypal: boolean
+  crypto: boolean
+}
+
 export function PlansPanel() {
   const planId = usePlanStore((s) => s.planId)
   const setPlan = usePlanStore((s) => s.setPlan)
-  const checkout = (import.meta as { env?: Record<string, string> }).env?.VITE_STRIPE_CHECKOUT_URL?.trim()
+  const authStatus = useAuthStore((s) => s.status)
+  const refreshMe = useAuthStore((s) => s.refreshMe)
+  const serverPlan = useAuthStore((s) => s.user?.planId as PlanId | undefined)
+
+  const [providers, setProviders] = useState<ProvidersState | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (serverPlan && (serverPlan === 'free' || serverPlan === 'pro' || serverPlan === 'team')) {
+      setPlan(serverPlan)
+    }
+  }, [serverPlan, setPlan])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/billing/providers', { credentials: 'include' })
+        const data = await res.json().catch(() => ({}))
+        if (!cancelled && res.ok && data.providers) {
+          setProviders(data.providers as ProvidersState)
+        }
+      } catch {
+        /* */
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const billing = q.get('billing')
+    if (billing === 'success') {
+      setInfo('Pagamento ricevuto. Aggiornamento piano in corso…')
+      void refreshMe?.().then(() => {
+        setInfo('Piano aggiornato. Grazie.')
+      })
+      // clean query
+      const url = new URL(window.location.href)
+      url.searchParams.delete('billing')
+      url.searchParams.delete('plan')
+      window.history.replaceState({}, '', url.pathname + url.search)
+    } else if (billing === 'cancel') {
+      setInfo('Pagamento annullato.')
+      const url = new URL(window.location.href)
+      url.searchParams.delete('billing')
+      window.history.replaceState({}, '', url.pathname + url.search)
+    }
+  }, [refreshMe])
+
+  const startCheckout = useCallback(
+    async (target: Exclude<PlanId, 'free'>, provider: Provider) => {
+      if (authStatus !== 'authenticated') {
+        setError('Accedi per acquistare un piano.')
+        return
+      }
+      setBusy(`${target}:${provider}`)
+      setError(null)
+      setInfo(null)
+      try {
+        const res = await fetch('/api/billing/checkout', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planId: target, provider }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          setError(String(data.error || 'Checkout non disponibile'))
+          return
+        }
+        if (data.url) {
+          window.location.href = data.url as string
+          return
+        }
+        setError('URL di pagamento mancante')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Errore di rete')
+      } finally {
+        setBusy(null)
+      }
+    },
+    [authStatus]
+  )
+
+  const anyProvider =
+    providers && (providers.stripe || providers.paypal || providers.crypto)
 
   return (
     <div className="h-full overflow-y-auto p-4 text-[12px] text-[#eaecef] bg-[#0b0e11]">
       <h2 className="text-[15px] font-semibold text-[#f0b90b] mb-1 tracking-tight">Piani e account</h2>
       <p className="text-[#848e9c] mb-4 leading-relaxed text-[11px] max-w-[52rem]">
-        Free include desk in paper e dati di mercato pubblici. Pro e Team sbloccano percorsi di esecuzione live
-        quando colleghi le chiavi exchange. Il piano attivo sul client è indicato sotto; l’upgrade commerciale
-        si richiede al team.
+        Free include desk in paper e dati pubblici. Pro e Team sbloccano live execution e workspace cloud.
+        Pagamento sicuro con carta (Stripe), PayPal o crypto.
       </p>
+
+      {error && (
+        <p className="mb-3 text-[11px] text-[#f6465d] border border-[#f6465d]/25 rounded-lg px-3 py-2">{error}</p>
+      )}
+      {info && (
+        <p className="mb-3 text-[11px] text-[#0ecb81] border border-[#0ecb81]/25 rounded-lg px-3 py-2">{info}</p>
+      )}
 
       <section className="mb-5">
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5e6673] mb-2">
@@ -58,53 +161,79 @@ export function PlansPanel() {
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  className={
-                    'w-full py-2 rounded-lg text-[12px] font-semibold transition ' +
-                    (active
-                      ? 'bg-[#0ecb81]/15 text-[#0ecb81] border border-[#0ecb81]/30'
-                      : 'bg-[#f0b90b] text-[#0b0e11] hover:bg-[#fcd535]')
-                  }
-                  onClick={() => setPlan(id)}
-                >
-                  {active ? 'Piano attivo' : `Seleziona ${p.name}`}
-                </button>
+
+                {id === 'free' ? (
+                  <button
+                    type="button"
+                    className={
+                      'w-full py-2 rounded-lg text-[12px] font-semibold ' +
+                      (active
+                        ? 'bg-[#0ecb81]/15 text-[#0ecb81] border border-[#0ecb81]/30'
+                        : 'bg-[#1e2329] text-[#848e9c]')
+                    }
+                    onClick={() => setPlan('free')}
+                  >
+                    {active ? 'Piano attivo' : 'Resta su Free'}
+                  </button>
+                ) : active ? (
+                  <div className="w-full py-2 rounded-lg text-[12px] font-semibold text-center bg-[#0ecb81]/15 text-[#0ecb81] border border-[#0ecb81]/30">
+                    Piano attivo
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {providers === null && (
+                      <p className="text-[10px] text-[#5e6673] text-center">Caricamento metodi…</p>
+                    )}
+                    {providers && !anyProvider && (
+                      <a
+                        href={`mailto:${BRAND.supportEmail}?subject=NACS%20Lab%20${id}`}
+                        className="block w-full py-2 rounded-lg text-[12px] font-semibold text-center border border-[#f0b90b]/40 text-[#f0b90b]"
+                      >
+                        Richiedi upgrade
+                      </a>
+                    )}
+                    {providers?.stripe && (
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        className="w-full py-2 rounded-lg text-[12px] font-semibold bg-[#f0b90b] text-[#0b0e11] hover:bg-[#fcd535] disabled:opacity-50"
+                        onClick={() => void startCheckout(id, 'stripe')}
+                      >
+                        {busy === `${id}:stripe` ? '…' : 'Paga con carta (Stripe)'}
+                      </button>
+                    )}
+                    {providers?.paypal && (
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        className="w-full py-2 rounded-lg text-[12px] font-semibold bg-[#0070ba] text-white hover:bg-[#005ea6] disabled:opacity-50"
+                        onClick={() => void startCheckout(id, 'paypal')}
+                      >
+                        {busy === `${id}:paypal` ? '…' : 'Paga con PayPal'}
+                      </button>
+                    )}
+                    {providers?.crypto && (
+                      <button
+                        type="button"
+                        disabled={!!busy}
+                        className="w-full py-2 rounded-lg text-[12px] font-semibold border border-[#2b3139] text-[#eaecef] hover:border-[#f0b90b]/40 disabled:opacity-50"
+                        onClick={() => void startCheckout(id, 'crypto')}
+                      >
+                        {busy === `${id}:crypto` ? '…' : 'Paga in crypto'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )
           })}
         </div>
       </section>
 
-      <div className="mt-5 flex flex-wrap gap-2 text-[11px]">
-        {checkout ? (
-          <a
-            href={checkout}
-            target="_blank"
-            rel="noreferrer"
-            className="px-3 py-1.5 rounded-lg border border-[#f0b90b]/50 text-[#f0b90b] font-semibold hover:bg-[#f0b90b]/10"
-          >
-            Vai al pagamento
-          </a>
-        ) : (
-          <a
-            href={`mailto:${BRAND.supportEmail}?subject=NACS%20Lab%20Pro%2FTeam`}
-            className="px-3 py-1.5 rounded-lg border border-[#f0b90b]/40 text-[#f0b90b] font-semibold hover:bg-[#f0b90b]/10"
-          >
-            Richiedi Pro / Team
-          </a>
-        )}
-        {BRAND.pricingUrl && BRAND.pricingUrl !== '#' && (
-          <a
-            href={BRAND.pricingUrl}
-            className="px-3 py-1.5 rounded-lg border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef]"
-          >
-            Dettaglio prezzi
-          </a>
-        )}
-      </div>
-
-      <p className="mt-4 text-[10px] text-[#5e6673] leading-relaxed max-w-[40rem]">{BRAND.legalNote}</p>
+      <p className="mt-4 text-[10px] text-[#5e6673] leading-relaxed max-w-[40rem]">
+        {BRAND.legalNote} I pagamenti sono elaborati dai provider (Stripe, PayPal, NOWPayments). NACS Lab non
+        memorizza dati carta.
+      </p>
     </div>
   )
 }
