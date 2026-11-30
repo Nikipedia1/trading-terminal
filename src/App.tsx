@@ -62,7 +62,7 @@ function Controls() {
   const status = useMarketStore((s) => s.status)
   const primaryPanelId = useLayoutStore((s) => s.primaryPanelId)
   const panels = useLayoutStore((s) => s.panels)
-  const updatePanel = useLayoutStore((s) => s.updatePanel)
+  const updatePanel = useLayoutStore((s) => s.updateChartPanel)
   const primary = panels.find((p) => p.id === primaryPanelId) ?? panels[0]
   const symbol = primary?.symbol ?? marketSymbol
   const interval = primary?.interval ?? marketInterval
@@ -120,21 +120,21 @@ function Controls() {
         onClick={() => loadHistorical()}
         className="px-3 py-1 bg-terminal-blue/20 text-terminal-blue rounded text-sm"
       >
-        Load History
+        Carica storico
       </button>
       {status === 'connected' || status === 'connecting' || status === 'reconnecting' ? (
         <button
           onClick={stopLive}
           className="px-3 py-1 bg-terminal-red/20 text-terminal-red rounded text-sm"
         >
-          Stop Live
+          Stop live
         </button>
       ) : (
         <button
           onClick={startLive}
           className="px-3 py-1 bg-terminal-green/20 text-terminal-green rounded text-sm"
         >
-          Start Live
+          Avvia live
         </button>
       )}
       <StatusBadge />
@@ -214,7 +214,7 @@ function TerminalApp() {
           <WorkspaceMenu />
           <AuthControls />
           <span className="hidden sm:inline text-xxs text-terminal-muted">
-            Desk - {BRAND.versionLabel}
+            Desk · {BRAND.versionLabel}
           </span>
         </div>
       </header>
@@ -308,7 +308,7 @@ function AuthControls() {
                   void logout()
                 }}
               >
-                Logout
+                Esci
               </button>
             </div>
           </>
@@ -329,9 +329,9 @@ function AuthControls() {
         }
         window.location.reload()
       }}
-      title="Open login screen"
+      title="Apri accesso"
     >
-      Login
+      Accedi
     </button>
   )
 }
@@ -372,7 +372,7 @@ export default function App() {
       />
     )
   }
-  if (status === 'unknown') return <SplashLoader label="Checking secure session..." />
+  if (status === 'unknown') return <SplashLoader label="Verifica sessione..." />
   if (status !== 'authenticated') {
     return (
       <ErrorBoundary name="landing">
