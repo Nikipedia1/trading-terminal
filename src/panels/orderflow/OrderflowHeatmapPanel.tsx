@@ -3,19 +3,51 @@
  * WidgetKind: orderflow
  *
  * demo: never | destroy on unmount | click prezzo solo se live (nessun ordine auto)
+ * Script UMD da public/orderflow-heatmap.js → window.OrderflowHeatmap
  */
 
 import { useEffect, useRef, useCallback, useState } from 'react'
-import OrderflowHeatmap from '@/lib/orderflow-heatmap.js'
 import type {
   HeatmapInstance,
   HeatmapPriceDetail,
   HeatmapStatus,
+  OrderflowHeatmapApi,
 } from '@/lib/orderflow-heatmap'
 import { useChartLink } from '@/hooks/useChartLink'
 import { ChartLinkBar } from '@/ui/ChartLinkBar'
 
 const MIN_HEIGHT = 420
+
+declare global {
+  interface Window {
+    OrderflowHeatmap?: OrderflowHeatmapApi
+  }
+}
+
+function loadHeatmapApi(): Promise<OrderflowHeatmapApi> {
+  if (window.OrderflowHeatmap) return Promise.resolve(window.OrderflowHeatmap)
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-orderflow-heatmap]')
+    if (existing) {
+      existing.addEventListener('load', () => {
+        if (window.OrderflowHeatmap) resolve(window.OrderflowHeatmap)
+        else reject(new Error('OrderflowHeatmap global missing after load'))
+      })
+      existing.addEventListener('error', () => reject(new Error('Failed to load orderflow-heatmap.js')))
+      return
+    }
+    const s = document.createElement('script')
+    s.src = '/orderflow-heatmap.js'
+    s.async = true
+    s.dataset.orderflowHeatmap = '1'
+    s.onload = () => {
+      if (window.OrderflowHeatmap) resolve(window.OrderflowHeatmap)
+      else reject(new Error('OrderflowHeatmap global missing'))
+    }
+    s.onerror = () => reject(new Error('Failed to load /orderflow-heatmap.js'))
+    document.head.appendChild(s)
+  })
+}
 
 export function OrderflowHeatmapPanel() {
   const link = useChartLink('follow')
@@ -25,6 +57,7 @@ export function OrderflowHeatmapPanel() {
   const apiRef = useRef<HeatmapInstance | null>(null)
   const [status, setStatus] = useState<HeatmapStatus | null>(null)
   const [lastClick, setLastClick] = useState('')
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const onPrice = useCallback((d: HeatmapPriceDetail) => {
     if (!d.live) {
@@ -51,36 +84,48 @@ export function OrderflowHeatmapPanel() {
   useEffect(() => {
     const el = hostRef.current
     if (!el) return
+    let cancelled = false
+    let instance: HeatmapInstance | null = null
 
-    const instance = OrderflowHeatmap.create(el, {
-      symbol,
-      demo: 'never',
-      persistKey: 'nacs-orderflow-heatmap-v1',
-      theme: 'bookmap',
-      maxFps: 20,
-      locale: 'it-IT',
-      panels: {
-        toolbar: true,
-        dom: true,
-        volume: true,
-        cvd: true,
-        bidAsk: true,
-        lastPrice: true,
-        timeGrid: true,
-        crosshair: true,
-      },
-      provider: OrderflowHeatmap.providers.binance({
-        limit: 5000,
-        staleMs: 10000,
-      }),
-      onPrice,
-      onStatus,
-    })
+    loadHeatmapApi()
+      .then((OFH) => {
+        if (cancelled || !hostRef.current) return
+        instance = OFH.create(hostRef.current, {
+          symbol,
+          demo: 'never',
+          persistKey: 'nacs-orderflow-heatmap-v1',
+          theme: 'bookmap',
+          maxFps: 20,
+          locale: 'it-IT',
+          panels: {
+            toolbar: true,
+            dom: true,
+            volume: true,
+            cvd: true,
+            bidAsk: true,
+            lastPrice: true,
+            timeGrid: true,
+            crosshair: true,
+          },
+          provider: OFH.providers.binance({
+            limit: 5000,
+            staleMs: 10000,
+          }),
+          onPrice,
+          onStatus,
+        })
+        apiRef.current = instance
+        setLoadError(null)
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setLoadError(e.message || 'load failed')
+      })
 
-    apiRef.current = instance
     return () => {
+      cancelled = true
       try {
-        instance.destroy()
+        instance?.destroy()
+        apiRef.current?.destroy()
       } catch {
         /* */
       }
@@ -121,6 +166,12 @@ export function OrderflowHeatmapPanel() {
         makePrimary={link.makePrimary}
         isPrimary={link.isPrimary}
       />
+
+      {loadError && (
+        <div className="px-2 py-1 text-[10px] text-[#f6465d] border-b border-[#2b3139]">
+          Heatmap: {loadError}
+        </div>
+      )}
 
       <div
         ref={hostRef}
