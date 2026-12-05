@@ -24,6 +24,7 @@ import { Viz3DPanel } from '@/analysis/viz3d'
 import { QuantLabPanel } from '@/panels/quantlab/QuantLabPanel'
 import { BattlefieldPanel } from '@/panels/battlefield/BattlefieldPanel'
 import { OrderBlockPanel } from '@/panels/orderblock/OrderBlockPanel'
+import { OrderflowHeatmapPanel } from '@/panels/orderflow'
 import { NewsPanel } from '@/panels/news'
 import { CalendarPanel } from '@/panels/calendar'
 import { LiveTvPanel } from '@/panels/livetv'
@@ -151,6 +152,8 @@ function renderWidget(kind: WidgetKind) {
       return <LargeTradesWidget />
     case 'orderblock':
       return <OrderBlockPanel />
+    case 'orderflow':
+      return <OrderflowHeatmapPanel />
     default: {
       const Reg = getRegisteredPanel(kind)
       const Comp = Reg?.component
