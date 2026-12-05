@@ -1,20 +1,22 @@
-(function(){
-  var n = 5;
-  var parts = [];
-  function next(i){
-    if (i >= n) {
-      var b64 = parts.join('');
-      var bin = atob(b64);
-      var u8 = new Uint8Array(bin.length);
-      for (var j = 0; j < bin.length; j++) u8[j] = bin.charCodeAt(j);
-      var txt = new TextDecoder('utf-8').decode(u8);
-      (0, eval)(txt);
-      return;
-    }
-    fetch('/orderflow-heatmap.parts/part' + i + '.b64').then(function(r){ return r.text(); }).then(function(t){
-      parts.push(t.trim());
-      next(i+1);
-    }).catch(function(e){ console.error('orderflow-heatmap part load', e); });
-  }
-  next(0);
-})();
+/**
+ * Placeholder — replace this file with the full orderflow-heatmap.js (UMD, ~40KB).
+ *
+ *   cp orderflow-heatmap.js public/orderflow-heatmap.js
+ *   git add public/orderflow-heatmap.js && git commit -m "feat(orderflow): full heatmap module" && git push
+ *
+ * Until then the panel shows a load error instead of a silent hang.
+ */
+(function (g) {
+  console.error(
+    '[OrderflowHeatmap] Missing full module. Copy orderflow-heatmap.js to public/orderflow-heatmap.js and redeploy.'
+  );
+  g.OrderflowHeatmap = {
+    create: function () {
+      throw new Error('orderflow-heatmap.js non installato in public/');
+    },
+    providers: { binance: function () { return function () { return { book: function () { return null; }, close: function () {} }; }; }, demo: function () { return function () { return { book: function () { return null; }, close: function () {} }; }; } },
+    themes: {},
+    defaults: {},
+    util: {}
+  };
+})(typeof self !== 'undefined' ? self : this);
