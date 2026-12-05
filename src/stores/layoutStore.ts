@@ -50,7 +50,7 @@ export const WIDGET_META: Record<
   battlefield: { title: 'Battlefield', minW: 4, minH: 8, defaultW: 6, defaultH: 14 },
   orderblock: { title: 'Order Block', minW: 4, minH: 8, defaultW: 5, defaultH: 14 },
   draw: { title: 'Draw Tools', minW: 2, minH: 4, defaultW: 3, defaultH: 8 },
-  orderflow: { title: 'Order Flow', minW: 3, minH: 6, defaultW: 4, defaultH: 12 },
+  orderflow: { title: 'Order Flow Heatmap', minW: 4, minH: 10, defaultW: 6, defaultH: 16 },
   cycles: { title: 'Cycles', minW: 3, minH: 6, defaultW: 4, defaultH: 12 },
   deepprint: { title: 'Deep Print', minW: 4, minH: 8, defaultW: 6, defaultH: 14 },
   volprofile: { title: 'Volume Profile', minW: 3, minH: 6, defaultW: 4, defaultH: 12 },
