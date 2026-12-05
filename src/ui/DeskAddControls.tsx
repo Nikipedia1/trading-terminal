@@ -66,7 +66,7 @@ const LABELS: Partial<Record<WidgetKind, string>> = {
   deeptrades: 'Deep Trades',
   ofi: 'OFI / VPIN',
   iceberg: 'Iceberg',
-  orderflow: 'Deep Print',
+  orderflow: '▣ Order Flow Heatmap',
   draw: '✎ Draw Tools',
   cycles: 'Cycles',
   battlefield: '⚔ Battlefield',
