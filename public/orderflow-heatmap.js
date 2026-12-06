@@ -1,6 +1,6 @@
-/*! orderflow-heatmap bootstrap — assembles deepchart module */
+/*! orderflow-heatmap bootstrap deepchart v3 */
 (function () {
-  var PARTS = 3;
+  var PARTS = 8;
   var buf = [];
   function done() {
     try {
@@ -13,7 +13,7 @@
   }
   function load(i) {
     if (i >= PARTS) return done();
-    fetch('/orderflow-heatmap.parts/p' + i + '.js?v=deep2')
+    fetch('/orderflow-heatmap.parts/p' + i + '.js?v=deep3')
       .then(function (r) {
         if (!r.ok) throw new Error('part ' + i + ' HTTP ' + r.status);
         return r.text();
