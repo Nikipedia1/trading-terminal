@@ -1,7 +1,7 @@
 /**
  * Order Flow Heatmap — deepchart (walls, iceberg, absorption, VWAP, profile, tape, alerts).
  * WidgetKind: orderflow
- * Requires full public/orderflow-heatmap.js (~70KB UMD from zip).
+ * Script: public/orderflow-heatmap.js (full UMD ~70KB)
  */
 
 import { useEffect, useRef, useCallback, useState } from 'react'
@@ -31,51 +31,40 @@ function loadHeatmapApi(): Promise<OrderflowHeatmapApi> {
       if (settled) return
       if (window.OrderflowHeatmap?.create) {
         settled = true
-        cleanup()
         resolve(window.OrderflowHeatmap)
       }
     }
     const fail = (msg: string) => {
       if (settled) return
       settled = true
-      cleanup()
       reject(new Error(msg))
     }
-    const onReady = () => finish()
-    const onErr = (ev: Event) => {
-      const d = (ev as CustomEvent).detail
-      fail(typeof d === 'string' ? d : 'Failed to assemble orderflow-heatmap')
-    }
-    const cleanup = () => {
-      document.removeEventListener('orderflow-heatmap-ready', onReady)
-      document.removeEventListener('orderflow-heatmap-error', onErr)
-    }
-    document.addEventListener('orderflow-heatmap-ready', onReady)
-    document.addEventListener('orderflow-heatmap-error', onErr)
 
     const existing = document.querySelector<HTMLScriptElement>('script[data-orderflow-heatmap]')
-    if (!existing) {
-      const s = document.createElement('script')
-      s.src = '/orderflow-heatmap.js?v=deepchart'
-      s.async = true
-      s.dataset.orderflowHeatmap = '1'
-      s.onload = () => {
-        // Full UMD: available immediately. Bootstrap: waits for ready event.
-        if (window.OrderflowHeatmap?.create) finish()
-        else window.setTimeout(() => {
-          if (window.OrderflowHeatmap?.create) finish()
-        }, 80)
-      }
-      s.onerror = () => fail('Failed to load /orderflow-heatmap.js')
-      document.head.appendChild(s)
+    if (existing) {
+      existing.addEventListener('load', () => finish())
+      existing.addEventListener('error', () => fail('Failed to load orderflow-heatmap.js'))
+      if (window.OrderflowHeatmap?.create) finish()
+      return
     }
+
+    const s = document.createElement('script')
+    s.src = '/orderflow-heatmap.js?v=full70k'
+    s.async = true
+    s.dataset.orderflowHeatmap = '1'
+    s.onload = () => {
+      if (window.OrderflowHeatmap?.create) finish()
+      else fail('OrderflowHeatmap global missing after script load')
+    }
+    s.onerror = () => fail('Failed to load /orderflow-heatmap.js')
+    document.head.appendChild(s)
 
     window.setTimeout(() => {
       if (!settled) {
         if (window.OrderflowHeatmap?.create) finish()
-        else fail('Timeout loading OrderflowHeatmap — install full module in public/')
+        else fail('Timeout loading OrderflowHeatmap')
       }
-    }, 15000)
+    }, 12000)
   })
 }
 
@@ -203,10 +192,6 @@ export function OrderflowHeatmapPanel() {
       {loadError && (
         <div className="px-2 py-1 text-[10px] text-[#f6465d] border-b border-[#2b3139]">
           Heatmap: {loadError}
-          <div className="opacity-80 mt-0.5">
-            Copia <code>orderflow-heatmap.js</code> dallo zip in{' '}
-            <code>public/orderflow-heatmap.js</code> e fai push.
-          </div>
         </div>
       )}
 
