@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Order Flow Heatmap</title>
+<style>html,body{margin:0;height:100%;background:#1b2124}#pannello{height:100vh}</style>
+</head>
+<body>
+<div id="pannello"></div>
+<script src="orderflow-heatmap.js"></script>
+<script>
+// Indirizzo + #demo: dati simulati. Indirizzo + #full: tutte le funzioni di analisi attive.
+// Con #futures si usa il provider Binance futures (non verificato sul mercato reale).
+const h = location.hash;
+const heatmap = OrderflowHeatmap.create(document.getElementById('pannello'), Object.assign({
+  symbol: 'BTCUSDT',
+  market: h.includes('futures') ? 'futures' : 'spot',
+  demo: h.includes('demo') ? 'always' : 'never',
+  persistKey: 'orderflow-heatmap-v1',
+  onPrice: d => console.log('prezzo', d.symbol, d.price, d.live ? 'LIVE' : 'NON UTILIZZABILE PER ORDINI'),
+  onAlert: a => console.log('avviso', a.type, a.text, a.demo ? '(demo)' : '')
+}, h.includes('full') ? OrderflowHeatmap.presets.completo : {}));
+</script>
+</body>
+</html>
