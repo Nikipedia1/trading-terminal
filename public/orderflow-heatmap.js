@@ -1,6 +1,6 @@
 /*! orderflow-heatmap deepchart — base64 assembler */
 (function () {
-  var N = 8;
+  var N = 16;
   var parts = new Array(N);
   var left = N;
   function tryAssemble() {
@@ -20,7 +20,7 @@
   }
   for (var i = 0; i < N; i++) {
     (function (idx) {
-      fetch('/orderflow-heatmap.parts/b' + idx + '.txt?v=dc1')
+      fetch('/orderflow-heatmap.parts/b' + idx + '.txt?v=dc2')
         .then(function (r) { if (!r.ok) throw new Error('b' + idx + ' ' + r.status); return r.text(); })
         .then(function (t) { parts[idx] = t; left--; tryAssemble(); })
         .catch(function (e) {
