@@ -1,7 +1,7 @@
 /**
  * Footprint Chart — web component <footprint-panel> (Shadow DOM, zero deps).
  * WidgetKind: footprint
- * Script: public/footprint-panel.js
+ * Script: public/footprint-panel.js (+ optional parts under public/footprint-panel.parts/)
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -15,20 +15,60 @@ function loadFootprintScript(): Promise<void> {
     return Promise.resolve()
   }
   return new Promise((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>('script[data-footprint-panel]')
-    if (existing) {
-      existing.addEventListener('load', () => resolve())
-      existing.addEventListener('error', () => reject(new Error('Failed to load footprint-panel.js')))
-      if (customElements.get('footprint-panel')) resolve()
-      return
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      if (customElements.get('footprint-panel')) {
+        settled = true
+        cleanup()
+        resolve()
+      }
     }
-    const s = document.createElement('script')
-    s.src = '/footprint-panel.js?v=1'
-    s.async = true
-    s.dataset.footprintPanel = '1'
-    s.onload = () => resolve()
-    s.onerror = () => reject(new Error('Failed to load /footprint-panel.js'))
-    document.head.appendChild(s)
+    const fail = (msg: string) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(new Error(msg))
+    }
+    const onReady = () => finish()
+    const onErr = (ev: Event) => {
+      const d = (ev as CustomEvent).detail
+      fail(typeof d === 'string' ? d : 'footprint assemble failed')
+    }
+    const cleanup = () => {
+      document.removeEventListener('footprint-panel-ready', onReady)
+      document.removeEventListener('footprint-panel-error', onErr)
+    }
+    document.addEventListener('footprint-panel-ready', onReady)
+    document.addEventListener('footprint-panel-error', onErr)
+
+    const existing = document.querySelector<HTMLScriptElement>('script[data-footprint-panel]')
+    if (!existing) {
+      const s = document.createElement('script')
+      s.src = '/footprint-panel.js?v=asm1'
+      s.async = true
+      s.dataset.footprintPanel = '1'
+      s.onload = () => {
+        // Full single-file UMD: define is sync. Assembler: waits for ready event.
+        window.setTimeout(() => {
+          if (customElements.get('footprint-panel')) finish()
+        }, 50)
+      }
+      s.onerror = () => fail('Failed to load /footprint-panel.js')
+      document.head.appendChild(s)
+    } else {
+      if (customElements.get('footprint-panel')) finish()
+    }
+
+    window.setTimeout(() => {
+      if (!settled) {
+        if (customElements.get('footprint-panel')) finish()
+        else
+          fail(
+            'Timeout footprint — carica public/footprint-panel.js completo (~33KB) o i 4 pezzi in footprint-panel.parts/'
+          )
+      }
+    }, 15000)
   })
 }
 
@@ -76,7 +116,6 @@ export function FootprintPanel() {
     }
   }, [])
 
-  // Mount custom element once script is ready
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap || !ready) return
@@ -105,7 +144,6 @@ export function FootprintPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
-  // Sync symbol / tick / simulate / timeframe
   useEffect(() => {
     const el = elRef.current
     if (!el) return
