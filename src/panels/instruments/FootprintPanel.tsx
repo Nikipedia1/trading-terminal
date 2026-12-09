@@ -1,138 +1,189 @@
 /**
- * Standalone Footprint panel — per-bar delta / POC / unfinished auctions.
+ * Footprint Chart — web component <footprint-panel> (Shadow DOM, zero deps).
+ * WidgetKind: footprint
+ * Script: public/footprint-panel.js
  */
-import { useEffect, useMemo, useState } from 'react'
-import { useResolvedChartLink } from '@/hooks/ChartLinkContext'
-import { usePanelMarket } from '@/hooks/usePanelMarket'
-import { retainTradeBuffer, queryTradesInRange } from '@/analysis/deepPrint'
-import { intervalToSeconds } from '@/analysis/deepPrint/interval'
-import {
-  buildFootprintCells,
-  buildFootprintBars,
-  DEFAULT_FOOTPRINT_CONFIG,
-  FOOTPRINT_NOTE,
-  type FootprintBar,
-} from '@/analysis/footprint'
 
-function fmt(p: number) {
-  if (!Number.isFinite(p)) return '—'
-  if (p >= 1000) return p.toFixed(1)
-  if (p >= 1) return p.toFixed(2)
-  return p.toFixed(4)
+import { useEffect, useRef, useState } from 'react'
+import { useChartLink } from '@/hooks/useChartLink'
+import { ChartLinkBar } from '@/ui/ChartLinkBar'
+
+const MIN_HEIGHT = 420
+
+function loadFootprintScript(): Promise<void> {
+  if (typeof customElements !== 'undefined' && customElements.get('footprint-panel')) {
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-footprint-panel]')
+    if (existing) {
+      existing.addEventListener('load', () => resolve())
+      existing.addEventListener('error', () => reject(new Error('Failed to load footprint-panel.js')))
+      if (customElements.get('footprint-panel')) resolve()
+      return
+    }
+    const s = document.createElement('script')
+    s.src = '/footprint-panel.js?v=1'
+    s.async = true
+    s.dataset.footprintPanel = '1'
+    s.onload = () => resolve()
+    s.onerror = () => reject(new Error('Failed to load /footprint-panel.js'))
+    document.head.appendChild(s)
+  })
 }
 
-function fmtTime(sec: number) {
-  const d = new Date(sec * 1000)
-  return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+function guessTick(symbol: string): string {
+  const s = symbol.toUpperCase()
+  if (s.includes('BTC')) return '1'
+  if (s.includes('ETH')) return '0.1'
+  if (s.includes('SOL')) return '0.01'
+  if (s.includes('XRP') || s.includes('DOGE')) return '0.0001'
+  return '0.01'
+}
+
+type FpEl = HTMLElement & {
+  config?: (o: Record<string, unknown>) => void
+  pushTrade?: (t: { ts?: number; price: number; size: number; side: string }) => void
+  setLive?: (v: boolean) => void
 }
 
 export function FootprintPanel() {
-  const link = useResolvedChartLink('follow')
-  const { symbol, interval, exchange } = link
-  const { candles } = usePanelMarket(symbol, interval, exchange)
-  const [bars, setBars] = useState<FootprintBar[]>([])
+  const link = useChartLink('follow')
+  const symbol = (link.symbol || 'BTCUSDT').toUpperCase()
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const elRef = useRef<FpEl | null>(null)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [simulate, setSimulate] = useState(true)
 
-  const cfg = DEFAULT_FOOTPRINT_CONFIG
-  const sec = intervalToSeconds(interval)
+  const tf =
+    link.interval === '1m' ? '1' : link.interval === '15m' || link.interval === '30m' ? '15' : '5'
 
   useEffect(() => {
-    return retainTradeBuffer(exchange, (symbol ?? '').toUpperCase())
-  }, [exchange, symbol])
+    let cancelled = false
+    loadFootprintScript()
+      .then(() => {
+        if (!cancelled) {
+          setReady(true)
+          setError(null)
+        }
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setError(e.message || 'load failed')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
+  // Mount custom element once script is ready
   useEffect(() => {
-    if (candles.length < 2) {
-      setBars([])
-      return
-    }
-    const slice = candles.slice(-cfg.maxCandles)
-    const times = slice.map((c) => c.time)
-    const t0 = times[0]!
-    const t1 = times[times.length - 1]! + sec
+    const wrap = wrapRef.current
+    if (!wrap || !ready) return
 
-    const tick = () => {
-      const trades = queryTradesInRange(exchange, (symbol ?? '').toUpperCase(), t0, t1)
-      const cells = buildFootprintCells(trades, times, interval)
-      const next = buildFootprintBars(cells)
-      setBars(next.slice().reverse())
-    }
-    tick()
-    const id = window.setInterval(tick, 700)
-    return () => window.clearInterval(id)
-  }, [candles, exchange, symbol, interval, sec, cfg.maxCandles])
+    wrap.innerHTML = ''
+    const el = document.createElement('footprint-panel') as FpEl
+    el.setAttribute('symbol', symbol)
+    el.setAttribute('tick', guessTick(symbol))
+    el.setAttribute('timeframe', tf)
+    el.setAttribute('theme', 'dark')
+    el.setAttribute('simulate', simulate ? 'true' : 'false')
+    el.style.height = '100%'
+    el.style.width = '100%'
+    el.style.display = 'block'
+    wrap.appendChild(el)
+    elRef.current = el
 
-  const maxAbs = useMemo(
-    () => Math.max(1, ...bars.map((b) => Math.abs(b.delta))),
-    [bars]
-  )
+    return () => {
+      try {
+        wrap.innerHTML = ''
+      } catch {
+        /* */
+      }
+      elRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
+
+  // Sync symbol / tick / simulate / timeframe
+  useEffect(() => {
+    const el = elRef.current
+    if (!el) return
+    try {
+      el.setAttribute('symbol', symbol)
+      el.setAttribute('tick', guessTick(symbol))
+      el.setAttribute('timeframe', tf)
+      el.setAttribute('simulate', simulate ? 'true' : 'false')
+      el.config?.({
+        symbol,
+        tick: guessTick(symbol),
+        timeframe: +tf,
+        simulate,
+      })
+    } catch {
+      /* */
+    }
+  }, [symbol, tf, simulate, ready])
 
   return (
-    <div className="h-full flex flex-col min-h-0 bg-[#0b0e11] text-[#eaecef] text-[11px] font-mono">
-      <div className="shrink-0 px-2 py-1.5 border-b border-[#1e2329] flex flex-wrap gap-2 items-center">
-        <span className="text-[#f0b90b] font-semibold">FOOTPRINT</span>
-        <span className="text-[#848e9c]">
-          {symbol} · {interval} · {exchange}
-        </span>
-        <span className="ml-auto text-[10px] text-[#5e6673]">{bars.length} bars</span>
+    <div className="h-full min-h-0 flex flex-col bg-[#12171d] text-[11px]">
+      <ChartLinkBar
+        dense
+        mode={link.mode}
+        setMode={link.setMode}
+        panels={link.panels}
+        linkedPanelId={link.linkedPanelId}
+        setLinkedPanelId={link.setLinkedPanelId}
+        symbol={link.symbol}
+        interval={link.interval}
+        exchange={link.exchange}
+        customSymbol={link.customSymbol}
+        setCustomSymbol={link.setCustomSymbol}
+        customInterval={link.customInterval}
+        setCustomInterval={link.setCustomInterval}
+        customExchange={link.customExchange}
+        setCustomExchange={link.setCustomExchange}
+        applyToChart={link.applyToChart}
+        makePrimary={link.makePrimary}
+        isPrimary={link.isPrimary}
+      />
+
+      <div className="flex items-center gap-2 px-2 py-1 border-b border-[#232b35] text-[10px] text-[#7d8795] shrink-0">
+        <span>Footprint · bid×ask · delta · POC · imbalance</span>
+        <button
+          type="button"
+          className={`ml-auto px-2 py-0.5 rounded border text-[10px] ${
+            simulate
+              ? 'border-[#e6b422]/40 text-[#e6b422]'
+              : 'border-[#2ecc83]/40 text-[#2ecc83]'
+          }`}
+          onClick={() => setSimulate((v) => !v)}
+          title="Simulato = dati demo. Live = attende feed (pushTrade)"
+        >
+          {simulate ? 'SIMULATO' : 'LIVE feed'}
+        </button>
       </div>
-      <div className="px-2 py-1 text-[9px] text-[#5e6673] border-b border-[#1e2329]">{FOOTPRINT_NOTE}</div>
-      {!bars.length && (
-        <div className="flex-1 flex items-center justify-center text-[#5e6673] px-3 text-center">
-          Nessun footprint — serve stream tick denso (es. BTC 1m)
+
+      {error && (
+        <div className="px-2 py-1 text-[10px] text-[#ff5d73] border-b border-[#232b35]">
+          Footprint: {error}
         </div>
       )}
-      {bars.length > 0 && (
-        <div className="flex-1 min-h-0 overflow-auto">
-          <table className="w-full border-collapse">
-            <thead className="sticky top-0 bg-[#0b0e11] text-[10px] text-[#5e6673] z-10">
-              <tr>
-                <th className="text-left px-1.5 py-1">Time</th>
-                <th className="text-right px-1.5 py-1">Δ</th>
-                <th className="text-right px-1.5 py-1">Buy</th>
-                <th className="text-right px-1.5 py-1">Sell</th>
-                <th className="text-right px-1.5 py-1">POC</th>
-                <th className="text-center px-1 py-1">U</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bars.map((b) => {
-                const w = (Math.abs(b.delta) / maxAbs) * 100
-                const pos = b.delta >= 0
-                return (
-                  <tr key={b.timeSec} className="border-b border-[#1e2329]/50 hover:bg-[#12161c]">
-                    <td className="px-1.5 py-0.5 text-[#848e9c]">{fmtTime(b.timeSec)}</td>
-                    <td className="px-1.5 py-0.5 text-right relative">
-                      <span
-                        className={`absolute right-0 top-1 bottom-1 rounded-sm ${
-                          pos ? 'bg-[#0ecb81]/25' : 'bg-[#f6465d]/25'
-                        }`}
-                        style={{ width: `${w}%` }}
-                      />
-                      <span className={`relative ${pos ? 'text-[#0ecb81]' : 'text-[#f6465d]'}`}>
-                        {pos ? '+' : ''}
-                        {b.delta.toFixed(3)}
-                      </span>
-                    </td>
-                    <td className="px-1.5 py-0.5 text-right text-[#0ecb81]">{b.buyQty.toFixed(3)}</td>
-                    <td className="px-1.5 py-0.5 text-right text-[#f6465d]">{b.sellQty.toFixed(3)}</td>
-                    <td className="px-1.5 py-0.5 text-right text-[#eaecef]">{fmt(b.poc)}</td>
-                    <td className="px-1 py-0.5 text-center text-[10px]">
-                      {b.unfinishedHigh ? (
-                        <span className="text-[#0ecb81]" title="Unfinished high">↑</span>
-                      ) : null}
-                      {b.unfinishedLow ? (
-                        <span className="text-[#f6465d]" title="Unfinished low">↓</span>
-                      ) : null}
-                      {!b.unfinishedHigh && !b.unfinishedLow ? (
-                        <span className="text-[#3d4450]">·</span>
-                      ) : null}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+
+      <div
+        ref={wrapRef}
+        className="flex-1 min-h-0 relative"
+        style={{ minHeight: MIN_HEIGHT }}
+        data-footprint-host
+      >
+        {!ready && !error && (
+          <div className="h-full flex items-center justify-center text-[#7d8795] text-[11px]">
+            Caricamento footprint…
+          </div>
+        )}
+      </div>
     </div>
   )
 }
+
+export default FootprintPanel
