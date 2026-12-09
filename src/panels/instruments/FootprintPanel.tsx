@@ -43,7 +43,7 @@ function loadFootprintScript(): Promise<void> {
     }
 
     const s = document.createElement('script')
-    s.src = '/footprint-panel.js?v=live1'
+    s.src = '/footprint-panel.js?v=live2'
     s.async = true
     s.dataset.footprintPanel = '1'
     s.onload = () => {
@@ -82,10 +82,11 @@ function guessTick(symbol: string, lastPrice?: number): string {
 
 function resolveExchange(raw: string | undefined): ExchangeId {
   const e = (raw || 'binance').toLowerCase()
-  if (e.includes('futures') || e === 'binanceusdm' || e === 'usdm') return 'binanceusdm' as ExchangeId
-  if (e.includes('bybit')) return 'bybit' as ExchangeId
-  if (e.includes('okx')) return 'okx' as ExchangeId
-  return 'binance' as ExchangeId
+  if (e.includes('futures') || e === 'binance_futures' || e === 'usdm') return 'binance_futures'
+  if (e.includes('bybit')) return 'bybit'
+  if (e.includes('okx')) return 'okx'
+  if (e.includes('kucoin')) return 'kucoin'
+  return 'binance'
 }
 
 function ensureCellNumbers(el: HTMLElement) {
@@ -119,7 +120,7 @@ export function FootprintPanel() {
 
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [simulate, setSimulate] = useState(false) // LIVE by default
+  const [simulate, setSimulate] = useState(false)
   const [feedStatus, setFeedStatus] = useState('—')
   const [tradeCount, setTradeCount] = useState(0)
   const [lastPx, setLastPx] = useState<number | null>(null)
@@ -144,7 +145,6 @@ export function FootprintPanel() {
     }
   }, [])
 
-  // Mount custom element
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap || !ready) return
@@ -179,7 +179,6 @@ export function FootprintPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
-  // Sync symbol / timeframe / simulate mode
   useEffect(() => {
     const el = elRef.current
     if (!el) return
@@ -201,7 +200,6 @@ export function FootprintPanel() {
     }
   }, [symbol, tf, simulate, ready])
 
-  // LIVE trade feed → pushTrade with real price / size / aggressor
   useEffect(() => {
     if (!ready || simulate) {
       setFeedStatus(simulate ? 'demo' : '—')
@@ -219,7 +217,6 @@ export function FootprintPanel() {
         lastPriceRef.current = t.price
         setLastPx(t.price)
 
-        // Adjust tick once we know real price scale
         const nextTick = guessTick(symbol, t.price)
         if (nextTick !== tickRef.current) {
           tickRef.current = nextTick
@@ -235,7 +232,7 @@ export function FootprintPanel() {
           ts: t.time,
           price: t.price,
           size: t.qty,
-          side: t.aggressor, // buy = hit ask, sell = hit bid
+          side: t.aggressor,
         })
         setTradeCount((n) => n + 1)
       },
