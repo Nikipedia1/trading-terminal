@@ -56,7 +56,7 @@ const LABELS: Partial<Record<WidgetKind, string>> = {
   deepprint: 'Deep Print',
   volprofile: 'Volume Profile',
   domladder: 'DOM Ladder',
-  footprint: 'Footprint',
+  footprint: '▣ Footprint Chart',
   cluster: 'Cluster Chart',
   tpo: 'TPO Profile',
   gex: 'Gamma / GEX',
