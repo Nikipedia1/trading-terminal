@@ -4,7 +4,7 @@
  * WidgetKind: footprint
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useChartLink } from '@/hooks/useChartLink'
 import { ChartLinkBar } from '@/ui/ChartLinkBar'
 import { usePanelMarket } from '@/hooks/usePanelMarket'
@@ -57,7 +57,7 @@ function cellStyle(
   isPoc: boolean,
   imbBuy: boolean,
   imbSell: boolean
-): React.CSSProperties {
+): CSSProperties {
   const tot = cell.buyQty + cell.sellQty
   let bg = 'rgba(30,35,41,0.5)'
   if (mode === 'delta') {
@@ -147,7 +147,7 @@ export function FootprintPanel() {
   const [bars, setBars] = useState<FootprintBar[]>([])
   const [mode, setMode] = useState<Mode>('bidask')
   const [maxCandles, setMaxCandles] = useState(16)
-  const [rowH, setRowH] = useState(22) // price scale zoom (px per level)
+  const [rowH, setRowH] = useState(22)
   const [colW, setColW] = useState(88)
   const [axisW, setAxisW] = useState(72)
   const [hover, setHover] = useState<string | null>(null)
@@ -202,12 +202,9 @@ export function FootprintPanel() {
     const bb = new Map<number, FootprintBar>()
     for (const b of bars) bb.set(b.timeSec, b)
 
-    // simple imbalance flags per cell
     const imbMap = new Map<string, { buy: boolean; sell: boolean }>()
     for (const t of times) {
-      const col = prices
-        .map((p) => map.get(`${t}|${p}`))
-        .filter(Boolean) as FootprintCell[]
+      const col = prices.map((p) => map.get(`${t}|${p}`)).filter(Boolean) as FootprintCell[]
       const byP = new Map(col.map((c) => [c.price, c]))
       const sorted = [...byP.keys()].sort((a, b) => a - b)
       for (let i = 0; i < sorted.length; i++) {
@@ -347,20 +344,10 @@ export function FootprintPanel() {
 
         <span className="w-px h-3 bg-[#232b35]" />
         <span className="text-[9px] uppercase text-[#5e6673]">Scala</span>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#3d4654]"
-          title="Zoom scala prezzi"
-          onClick={priceZoomIn}
-        >
+        <button type="button" className="px-1.5 py-0.5 rounded border border-[#3d4654]" onClick={priceZoomIn}>
           Price +
         </button>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#3d4654]"
-          title="Zoom out scala prezzi"
-          onClick={priceZoomOut}
-        >
+        <button type="button" className="px-1.5 py-0.5 rounded border border-[#3d4654]" onClick={priceZoomOut}>
           Price −
         </button>
         <button
@@ -373,7 +360,6 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Asse prezzi più largo"
           onClick={() => setAxisW((w) => Math.min(140, w + 12))}
         >
           Axis +
@@ -381,7 +367,6 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Asse prezzi più stretto"
           onClick={() => setAxisW((w) => Math.max(48, w - 12))}
         >
           Axis −
@@ -428,9 +413,8 @@ export function FootprintPanel() {
       {showHelp && (
         <div className="px-2 py-1.5 text-[10px] text-[#9aa4b2] border-b border-[#232b35] bg-[#0b0e11] leading-relaxed shrink-0">
           <b className="text-[#e6e9ee]">Native footprint</b>: celle da trade aggressor reali (stesso
-          buffer del tape). <span className="text-[#2ecc83]">Verde</span> = buy qty ·{' '}
-          <span className="text-[#ff5d73]">rosso</span> = sell qty · aureola oro = POC. Price +/− e
-          Axis +/− regolano la scala come sul chart. Nessun script esterno.
+          buffer del tape). Verde = buy · rosso = sell · oro = POC. Price/Axis regolano la scala.
+          Nessun script esterno.
         </div>
       )}
 
@@ -440,12 +424,11 @@ export function FootprintPanel() {
             In attesa di trade aggressor su {symbol}…
             <br />
             <span className="text-[10px] opacity-70">
-              Serve stream live (apri anche Tape/Chart sullo stesso simbolo).
+              Serve stream live (Chart/Tape sullo stesso simbolo).
             </span>
           </div>
         ) : (
           <div className="inline-flex min-w-full">
-            {/* matrix */}
             <div>
               <div className="flex sticky top-0 z-10 bg-[#12171d] border-b border-[#232b35]">
                 {timeCols.map((t) => (
@@ -493,7 +476,7 @@ export function FootprintPanel() {
                         className="border-r border-b border-[#1a1f27] flex items-center justify-center gap-0.5 text-[9px] font-mono cursor-default"
                         onMouseEnter={() =>
                           setHover(
-                            `${fmtPx(p)} · bid ${fmtQty(cell.sellQty)} · ask ${fmtQty(cell.buyQty)} · Δ ${cell.delta >= 0 ? '+' : ''}${fmtQty(cell.delta)}`
+                            `${fmtPx(p)} · sell ${fmtQty(cell.sellQty)} · buy ${fmtQty(cell.buyQty)} · Δ ${cell.delta >= 0 ? '+' : ''}${fmtQty(cell.delta)}`
                           )
                         }
                         onMouseLeave={() => setHover(null)}
@@ -517,7 +500,6 @@ export function FootprintPanel() {
                   })}
                 </div>
               ))}
-              {/* footer delta per colonna */}
               <div className="flex border-t border-[#232b35] sticky bottom-0 bg-[#0d1117]">
                 {timeCols.map((t) => {
                   const b = barByTime.get(t)
@@ -538,7 +520,6 @@ export function FootprintPanel() {
               </div>
             </div>
 
-            {/* price axis — adjustable width */}
             <div
               className="sticky right-0 z-20 border-l border-[#374151] bg-[#0d1117]/95"
               style={{ width: axisW }}
