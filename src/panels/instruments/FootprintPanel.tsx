@@ -1,15 +1,17 @@
 /**
- * Footprint Chart — web component <footprint-panel> (Shadow DOM, zero deps).
+ * Footprint Chart — live trades for the ChartLink symbol.
  * WidgetKind: footprint
- * Script: public/footprint-panel.js (~33KB full UMD)
+ * Script: public/footprint-panel.js
  *
- * Numbers on bid/ask cells require enough cell size (row/col). After mount we
- * auto-click row/col zoom so volumes are readable next to green/red candles.
+ * Default: LIVE via subscribeTradeFeed (real price/qty/aggressor).
+ * Optional SIMULATO for offline demo.
  */
 
 import { useEffect, useRef, useState } from 'react'
 import { useChartLink } from '@/hooks/useChartLink'
 import { ChartLinkBar } from '@/ui/ChartLinkBar'
+import { subscribeTradeFeed } from '@/data/shared/tradeFeed'
+import type { ExchangeId } from '@/types'
 
 const MIN_HEIGHT = 420
 
@@ -41,7 +43,7 @@ function loadFootprintScript(): Promise<void> {
     }
 
     const s = document.createElement('script')
-    s.src = '/footprint-panel.js?v=nums1'
+    s.src = '/footprint-panel.js?v=live1'
     s.async = true
     s.dataset.footprintPanel = '1'
     s.onload = () => {
@@ -60,16 +62,32 @@ function loadFootprintScript(): Promise<void> {
   })
 }
 
-function guessTick(symbol: string): string {
+/** Tick size from symbol + live price (so cells align to real levels). */
+function guessTick(symbol: string, lastPrice?: number): string {
   const s = symbol.toUpperCase()
+  if (lastPrice != null && lastPrice > 0) {
+    if (lastPrice >= 10000) return '1'
+    if (lastPrice >= 1000) return '0.1'
+    if (lastPrice >= 100) return '0.01'
+    if (lastPrice >= 1) return '0.001'
+    if (lastPrice >= 0.1) return '0.0001'
+    return '0.00001'
+  }
   if (s.includes('BTC')) return '1'
   if (s.includes('ETH')) return '0.1'
-  if (s.includes('SOL')) return '0.01'
-  if (s.includes('XRP') || s.includes('DOGE')) return '0.0001'
+  if (s.includes('BNB') || s.includes('SOL')) return '0.01'
+  if (s.includes('XRP') || s.includes('DOGE') || s.includes('ADA')) return '0.0001'
   return '0.01'
 }
 
-/** Enlarge cells so bid/ask volume numbers render (module hides text if too small). */
+function resolveExchange(raw: string | undefined): ExchangeId {
+  const e = (raw || 'binance').toLowerCase()
+  if (e.includes('futures') || e === 'binanceusdm' || e === 'usdm') return 'binanceusdm' as ExchangeId
+  if (e.includes('bybit')) return 'bybit' as ExchangeId
+  if (e.includes('okx')) return 'okx' as ExchangeId
+  return 'binance' as ExchangeId
+}
+
 function ensureCellNumbers(el: HTMLElement) {
   const root = el.shadowRoot
   if (!root) return
@@ -78,7 +96,6 @@ function ensureCellNumbers(el: HTMLElement) {
     if (!btn) return
     for (let i = 0; i < times; i++) btn.click()
   }
-  // Wider columns + taller rows → showTxt (cellH>=10, cw>=24) becomes true
   click('#zIn', 2)
   click('#rIn', 3)
   click('#fit', 1)
@@ -92,12 +109,20 @@ type FpEl = HTMLElement & {
 
 export function FootprintPanel() {
   const link = useChartLink('follow')
-  const symbol = (link.symbol || 'BTCUSDT').toUpperCase()
+  const symbol = (link.symbol || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const exchange = resolveExchange(link.exchange)
+
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const elRef = useRef<FpEl | null>(null)
+  const lastPriceRef = useRef<number | undefined>(undefined)
+  const tickRef = useRef(guessTick(symbol))
+
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [simulate, setSimulate] = useState(true)
+  const [simulate, setSimulate] = useState(false) // LIVE by default
+  const [feedStatus, setFeedStatus] = useState('—')
+  const [tradeCount, setTradeCount] = useState(0)
+  const [lastPx, setLastPx] = useState<number | null>(null)
 
   const tf =
     link.interval === '1m' ? '1' : link.interval === '15m' || link.interval === '30m' ? '15' : '5'
@@ -119,14 +144,16 @@ export function FootprintPanel() {
     }
   }, [])
 
+  // Mount custom element
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap || !ready) return
 
     wrap.innerHTML = ''
     const el = document.createElement('footprint-panel') as FpEl
+    tickRef.current = guessTick(symbol, lastPriceRef.current)
     el.setAttribute('symbol', symbol)
-    el.setAttribute('tick', guessTick(symbol))
+    el.setAttribute('tick', tickRef.current)
     el.setAttribute('timeframe', tf)
     el.setAttribute('theme', 'dark')
     el.setAttribute('simulate', simulate ? 'true' : 'false')
@@ -136,9 +163,8 @@ export function FootprintPanel() {
     wrap.appendChild(el)
     elRef.current = el
 
-    // After first paint, enlarge cells so numbers appear beside green/red candles
-    const t1 = window.setTimeout(() => ensureCellNumbers(el), 120)
-    const t2 = window.setTimeout(() => ensureCellNumbers(el), 600)
+    const t1 = window.setTimeout(() => ensureCellNumbers(el), 150)
+    const t2 = window.setTimeout(() => ensureCellNumbers(el), 700)
 
     return () => {
       window.clearTimeout(t1)
@@ -153,17 +179,19 @@ export function FootprintPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready])
 
+  // Sync symbol / timeframe / simulate mode
   useEffect(() => {
     const el = elRef.current
     if (!el) return
+    tickRef.current = guessTick(symbol, lastPriceRef.current)
     try {
       el.setAttribute('symbol', symbol)
-      el.setAttribute('tick', guessTick(symbol))
+      el.setAttribute('tick', tickRef.current)
       el.setAttribute('timeframe', tf)
       el.setAttribute('simulate', simulate ? 'true' : 'false')
       el.config?.({
         symbol,
-        tick: guessTick(symbol),
+        tick: +tickRef.current,
         timeframe: +tf,
         simulate,
       })
@@ -172,6 +200,59 @@ export function FootprintPanel() {
       /* */
     }
   }, [symbol, tf, simulate, ready])
+
+  // LIVE trade feed → pushTrade with real price / size / aggressor
+  useEffect(() => {
+    if (!ready || simulate) {
+      setFeedStatus(simulate ? 'demo' : '—')
+      return
+    }
+
+    setTradeCount(0)
+    setFeedStatus('connecting')
+
+    const sub = subscribeTradeFeed(exchange, symbol, {
+      onTrade: (t) => {
+        const el = elRef.current
+        if (!el?.pushTrade) return
+
+        lastPriceRef.current = t.price
+        setLastPx(t.price)
+
+        // Adjust tick once we know real price scale
+        const nextTick = guessTick(symbol, t.price)
+        if (nextTick !== tickRef.current) {
+          tickRef.current = nextTick
+          try {
+            el.config?.({ tick: +nextTick, symbol, simulate: false })
+            el.setAttribute('tick', nextTick)
+          } catch {
+            /* */
+          }
+        }
+
+        el.pushTrade({
+          ts: t.time,
+          price: t.price,
+          size: t.qty,
+          side: t.aggressor, // buy = hit ask, sell = hit bid
+        })
+        setTradeCount((n) => n + 1)
+      },
+      onStatus: (s) => {
+        setFeedStatus(s.status + (s.detail ? ` · ${s.detail}` : ''))
+      },
+      onError: (e) => {
+        setFeedStatus('error · ' + (e.error?.message || 'feed'))
+      },
+    })
+
+    return () => {
+      sub.unsubscribe()
+    }
+  }, [ready, simulate, symbol, exchange])
+
+  const liveOk = !simulate && feedStatus.startsWith('connected')
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-[#12171d] text-[11px]">
@@ -196,8 +277,22 @@ export function FootprintPanel() {
         isPrimary={link.isPrimary}
       />
 
-      <div className="flex items-center gap-2 px-2 py-1 border-b border-[#232b35] text-[10px] text-[#7d8795] shrink-0">
-        <span>Footprint · numeri bid×ask sulle celle</span>
+      <div className="flex flex-wrap items-center gap-2 px-2 py-1 border-b border-[#232b35] text-[10px] text-[#7d8795] shrink-0">
+        <span>
+          {symbol}
+          {lastPx != null ? (
+            <b className="text-[#e6e9ee] ml-1">{lastPx.toLocaleString('en-US')}</b>
+          ) : null}
+        </span>
+        <span className="opacity-70">tick {tickRef.current}</span>
+        <span
+          className={
+            liveOk ? 'text-[#2ecc83]' : simulate ? 'text-[#e6b422]' : 'text-[#7d8795]'
+          }
+        >
+          {simulate ? 'SIMULATO' : feedStatus}
+          {!simulate && tradeCount > 0 ? ` · ${tradeCount} trade` : ''}
+        </span>
         <button
           type="button"
           className="px-2 py-0.5 rounded border border-[#232b35] text-[10px] text-[#cbd2dc]"
@@ -214,9 +309,8 @@ export function FootprintPanel() {
               : 'border-[#2ecc83]/40 text-[#2ecc83]'
           }`}
           onClick={() => setSimulate((v) => !v)}
-          title="Simulato = dati demo. Live = attende feed (pushTrade)"
         >
-          {simulate ? 'SIMULATO' : 'LIVE feed'}
+          {simulate ? 'Passa a LIVE' : 'Passa a SIMULATO'}
         </button>
       </div>
 
