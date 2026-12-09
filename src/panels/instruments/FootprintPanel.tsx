@@ -2,6 +2,9 @@
  * Footprint Chart — web component <footprint-panel> (Shadow DOM, zero deps).
  * WidgetKind: footprint
  * Script: public/footprint-panel.js (~33KB full UMD)
+ *
+ * Numbers on bid/ask cells require enough cell size (row/col). After mount we
+ * auto-click row/col zoom so volumes are readable next to green/red candles.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -38,7 +41,7 @@ function loadFootprintScript(): Promise<void> {
     }
 
     const s = document.createElement('script')
-    s.src = '/footprint-panel.js?v=full33k'
+    s.src = '/footprint-panel.js?v=nums1'
     s.async = true
     s.dataset.footprintPanel = '1'
     s.onload = () => {
@@ -64,6 +67,21 @@ function guessTick(symbol: string): string {
   if (s.includes('SOL')) return '0.01'
   if (s.includes('XRP') || s.includes('DOGE')) return '0.0001'
   return '0.01'
+}
+
+/** Enlarge cells so bid/ask volume numbers render (module hides text if too small). */
+function ensureCellNumbers(el: HTMLElement) {
+  const root = el.shadowRoot
+  if (!root) return
+  const click = (id: string, times: number) => {
+    const btn = root.querySelector(id) as HTMLButtonElement | null
+    if (!btn) return
+    for (let i = 0; i < times; i++) btn.click()
+  }
+  // Wider columns + taller rows → showTxt (cellH>=10, cw>=24) becomes true
+  click('#zIn', 2)
+  click('#rIn', 3)
+  click('#fit', 1)
 }
 
 type FpEl = HTMLElement & {
@@ -118,7 +136,13 @@ export function FootprintPanel() {
     wrap.appendChild(el)
     elRef.current = el
 
+    // After first paint, enlarge cells so numbers appear beside green/red candles
+    const t1 = window.setTimeout(() => ensureCellNumbers(el), 120)
+    const t2 = window.setTimeout(() => ensureCellNumbers(el), 600)
+
     return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
       try {
         wrap.innerHTML = ''
       } catch {
@@ -143,6 +167,7 @@ export function FootprintPanel() {
         timeframe: +tf,
         simulate,
       })
+      window.setTimeout(() => ensureCellNumbers(el), 200)
     } catch {
       /* */
     }
@@ -172,7 +197,15 @@ export function FootprintPanel() {
       />
 
       <div className="flex items-center gap-2 px-2 py-1 border-b border-[#232b35] text-[10px] text-[#7d8795] shrink-0">
-        <span>Footprint · bid×ask · delta · POC · imbalance</span>
+        <span>Footprint · numeri bid×ask sulle celle</span>
+        <button
+          type="button"
+          className="px-2 py-0.5 rounded border border-[#232b35] text-[10px] text-[#cbd2dc]"
+          title="Ingrandisci celle per vedere i numeri"
+          onClick={() => elRef.current && ensureCellNumbers(elRef.current)}
+        >
+          ↕ Numeri+
+        </button>
         <button
           type="button"
           className={`ml-auto px-2 py-0.5 rounded border text-[10px] ${
