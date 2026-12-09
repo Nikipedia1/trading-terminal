@@ -1,30 +1,25 @@
 /**
- * Order Flow Heatmap — deepchart with full UI customization.
+ * Order Flow Heatmap — local UMD (public/orderflow-heatmap.js) + React shell.
  * WidgetKind: orderflow
- * Script: public/orderflow-heatmap.js (~70KB UMD)
  */
 
-import { useEffect, useRef, useCallback, useState } from 'react'
+import { useEffect, useRef, useCallback, useState, useMemo } from 'react'
 import type {
   HeatmapInstance,
   HeatmapPriceDetail,
   HeatmapStatus,
   OrderflowHeatmapApi,
 } from '@/lib/orderflow-heatmap'
+import { loadOrderflowHeatmap } from '@/lib/loadOrderflowHeatmap'
 import { useChartLink } from '@/hooks/useChartLink'
 import { ChartLinkBar } from '@/ui/ChartLinkBar'
 
 const MIN_HEIGHT = 480
-
-declare global {
-  interface Window {
-    OrderflowHeatmap?: OrderflowHeatmapApi
-  }
-}
+const PERSIST_KEY = 'nacs-orderflow-heatmap-v4'
 
 type OptBag = {
   theme: string
-  market: string
+  market: 'spot' | 'futures'
   view: {
     columnMs: number
     group: number
@@ -138,50 +133,18 @@ const DEFAULT_UI: OptBag = {
   },
 }
 
-function loadHeatmapApi(): Promise<OrderflowHeatmapApi> {
-  if (window.OrderflowHeatmap?.create) return Promise.resolve(window.OrderflowHeatmap)
+function pickProvider(OFH: OrderflowHeatmapApi, market: 'spot' | 'futures') {
+  const opts = { limit: 5000, staleMs: 10000 }
+  if (market === 'futures' && typeof OFH.providers.binanceFutures === 'function') {
+    return OFH.providers.binanceFutures(opts)
+  }
+  return OFH.providers.binance(opts)
+}
 
-  return new Promise((resolve, reject) => {
-    let settled = false
-    const finish = () => {
-      if (settled) return
-      if (window.OrderflowHeatmap?.create) {
-        settled = true
-        resolve(window.OrderflowHeatmap)
-      }
-    }
-    const fail = (msg: string) => {
-      if (settled) return
-      settled = true
-      reject(new Error(msg))
-    }
-
-    const existing = document.querySelector<HTMLScriptElement>('script[data-orderflow-heatmap]')
-    if (existing) {
-      existing.addEventListener('load', () => finish())
-      existing.addEventListener('error', () => fail('Failed to load orderflow-heatmap.js'))
-      if (window.OrderflowHeatmap?.create) finish()
-      return
-    }
-
-    const s = document.createElement('script')
-    s.src = '/orderflow-heatmap.js?v=full70k'
-    s.async = true
-    s.dataset.orderflowHeatmap = '1'
-    s.onload = () => {
-      if (window.OrderflowHeatmap?.create) finish()
-      else fail('OrderflowHeatmap global missing after script load')
-    }
-    s.onerror = () => fail('Failed to load /orderflow-heatmap.js')
-    document.head.appendChild(s)
-
-    window.setTimeout(() => {
-      if (!settled) {
-        if (window.OrderflowHeatmap?.create) finish()
-        else fail('Timeout loading OrderflowHeatmap')
-      }
-    }, 12000)
-  })
+function marketFromExchange(exchange?: string): 'spot' | 'futures' {
+  const e = (exchange || '').toLowerCase()
+  if (e.includes('futures') || e.includes('usdm')) return 'futures'
+  return 'spot'
 }
 
 function Toggle({
@@ -243,21 +206,56 @@ function Range({
 export function OrderflowHeatmapPanel() {
   const link = useChartLink('follow')
   const symbol = (link.symbol || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const autoMarket = marketFromExchange(link.exchange)
 
   const hostRef = useRef<HTMLDivElement | null>(null)
   const apiRef = useRef<HeatmapInstance | null>(null)
+  const ofhRef = useRef<OrderflowHeatmapApi | null>(null)
+  const optsRef = useRef<OptBag>(DEFAULT_UI)
+
   const [status, setStatus] = useState<HeatmapStatus | null>(null)
   const [lastClick, setLastClick] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [lastAlert, setLastAlert] = useState('')
   const [cfgOpen, setCfgOpen] = useState(false)
-  const [opts, setOpts] = useState<OptBag>(DEFAULT_UI)
+  const [opts, setOpts] = useState<OptBag>(() => ({
+    ...DEFAULT_UI,
+    market: autoMarket,
+  }))
+  const [bootKey, setBootKey] = useState(0)
+
+  optsRef.current = opts
+
+  // Keep market in sync with ChartLink exchange when user hasn't forced it via UI
+  useEffect(() => {
+    setOpts((p) => (p.market === autoMarket ? p : { ...p, market: autoMarket }))
+  }, [autoMarket])
+
+  const onPrice = useCallback((d: HeatmapPriceDetail) => {
+    if (!d.live) {
+      setLastClick(`${d.price} · non live — ignorato`)
+      return
+    }
+    const st = apiRef.current?.getStatus?.()
+    if (st && !st.live) {
+      setLastClick(`${d.price} · getStatus().live=false`)
+      return
+    }
+    setLastClick(`${d.symbol} @ ${d.price} · LIVE`)
+    window.dispatchEvent(
+      new CustomEvent('nacs:orderflow-price', {
+        detail: { ...d, live: true, source: 'orderflow-heatmap' },
+      })
+    )
+  }, [])
+
+  const onStatus = useCallback((s: HeatmapStatus) => {
+    setStatus(s)
+  }, [])
 
   const applyOpts = useCallback((partial: Record<string, unknown>) => {
-    const api = apiRef.current
-    if (!api?.setOptions) return
     try {
-      api.setOptions(partial as never)
+      apiRef.current?.setOptions?.(partial)
     } catch {
       /* */
     }
@@ -274,69 +272,66 @@ export function OrderflowHeatmapPanel() {
     [applyOpts]
   )
 
-  const onPrice = useCallback((d: HeatmapPriceDetail) => {
-    if (!d.live) {
-      setLastClick(`${d.price} · non live — ignorato per ordini`)
-      return
-    }
-    const st = apiRef.current?.getStatus?.()
-    if (st && !st.live) {
-      setLastClick(`${d.price} · getStatus().live=false — ignorato`)
-      return
-    }
-    setLastClick(`${d.symbol} @ ${d.price} · LIVE (riferimento, nessun ordine inviato)`)
-    window.dispatchEvent(
-      new CustomEvent('nacs:orderflow-price', {
-        detail: { ...d, live: true, source: 'orderflow-heatmap' },
-      })
-    )
-  }, [])
-
-  const onStatus = useCallback((s: HeatmapStatus) => {
-    setStatus(s)
-  }, [])
-
+  // Boot / reboot instance when symbol or market changes (provider must switch)
   useEffect(() => {
-    const el = hostRef.current
-    if (!el) return
+    const host = hostRef.current
+    if (!host) return
+
     let cancelled = false
     let instance: HeatmapInstance | null = null
 
-    loadHeatmapApi()
+    setLoadError(null)
+
+    loadOrderflowHeatmap()
       .then((OFH) => {
         if (cancelled || !hostRef.current) return
+        ofhRef.current = OFH
         hostRef.current.innerHTML = ''
 
-        const full =
-          (OFH as OrderflowHeatmapApi & { presets?: { completo?: Record<string, unknown> } }).presets
-            ?.completo ?? {}
+        const ui = optsRef.current
+        const full = OFH.presets?.completo ?? {}
 
         instance = OFH.create(hostRef.current, {
           symbol,
           demo: 'never',
-          market: opts.market,
-          persistKey: 'nacs-orderflow-heatmap-v3',
-          theme: opts.theme,
+          market: ui.market,
+          persistKey: PERSIST_KEY,
+          theme: ui.theme,
           maxFps: 24,
           locale: 'it-IT',
           ...full,
-          ...opts,
-          provider: OFH.providers.binance({
-            limit: 5000,
-            staleMs: 10000,
-          }),
+          ...ui,
+          provider: pickProvider(OFH, ui.market),
           onPrice,
           onStatus,
-          onAlert: (a: { type?: string; text?: string; demo?: boolean }) => {
+          onAlert: (a) => {
             if (a?.demo) return
             setLastAlert(`${a?.type ?? 'alert'}: ${a?.text ?? ''}`)
           },
-        } as Parameters<OrderflowHeatmapApi['create']>[1])
+        })
         apiRef.current = instance
         setLoadError(null)
+
         try {
           const g = instance.getOptions?.() as Partial<OptBag> | undefined
-          if (g) setOpts((prev) => ({ ...prev, ...g, view: { ...prev.view, ...(g.view || {}) }, bubbles: { ...prev.bubbles, ...(g.bubbles || {}) }, panels: { ...prev.panels, ...(g.panels || {}) }, analysis: { ...prev.analysis, ...(g.analysis || {}) }, alerts: { ...prev.alerts, ...(g.alerts || {}) } }))
+          if (g) {
+            setOpts((prev) => ({
+              ...prev,
+              ...g,
+              view: { ...prev.view, ...(g.view || {}) },
+              bubbles: { ...prev.bubbles, ...(g.bubbles || {}) },
+              panels: { ...prev.panels, ...(g.panels || {}) },
+              analysis: { ...prev.analysis, ...(g.analysis || {}) },
+              alerts: { ...prev.alerts, ...(g.alerts || {}) },
+              market: ui.market,
+            }))
+          }
+        } catch {
+          /* */
+        }
+
+        try {
+          instance.center?.()
         } catch {
           /* */
         }
@@ -356,13 +351,12 @@ export function OrderflowHeatmapPanel() {
       apiRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [symbol, opts.market, bootKey, onPrice, onStatus])
 
+  // Lightweight symbol nudge if instance already exists for same market (redundant safety)
   useEffect(() => {
-    const api = apiRef.current
-    if (!api || !symbol) return
     try {
-      api.setSymbol(symbol)
+      apiRef.current?.setSymbol?.(symbol)
     } catch {
       /* */
     }
@@ -371,7 +365,7 @@ export function OrderflowHeatmapPanel() {
   const preset = (name: 'base' | 'completo') => {
     try {
       apiRef.current?.preset?.(name)
-      if (name === 'completo') setOpts(DEFAULT_UI)
+      if (name === 'completo') setOpts((p) => ({ ...DEFAULT_UI, market: p.market, theme: p.theme }))
       else
         setOpts((p) => ({
           ...p,
@@ -384,6 +378,11 @@ export function OrderflowHeatmapPanel() {
       /* */
     }
   }
+
+  const liveLabel = useMemo(() => {
+    if (!status) return '—'
+    return status.state + (status.detail ? ` · ${status.detail}` : '')
+  }, [status])
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-[#1b2124] text-[11px] relative">
@@ -418,14 +417,14 @@ export function OrderflowHeatmapPanel() {
         </button>
         <button
           type="button"
-          className="px-2 py-0.5 rounded border border-[#37474f] text-[10px] text-[#90a4ae] hover:text-[#eceff1]"
+          className="px-2 py-0.5 rounded border border-[#37474f] text-[10px] text-[#90a4ae]"
           onClick={() => preset('completo')}
         >
           Preset completo
         </button>
         <button
           type="button"
-          className="px-2 py-0.5 rounded border border-[#37474f] text-[10px] text-[#90a4ae] hover:text-[#eceff1]"
+          className="px-2 py-0.5 rounded border border-[#37474f] text-[10px] text-[#90a4ae]"
           onClick={() => preset('base')}
         >
           Preset base
@@ -444,6 +443,15 @@ export function OrderflowHeatmapPanel() {
         >
           Riconnetti
         </button>
+        <button
+          type="button"
+          className="px-2 py-0.5 rounded border border-[#37474f] text-[10px] text-[#90a4ae]"
+          onClick={() => setBootKey((k) => k + 1)}
+          title="Distruggi e ricrea istanza heatmap"
+        >
+          Reset
+        </button>
+
         <select
           className="ml-auto bg-[#263238] border border-[#546e7a] rounded px-1 py-0.5 text-[10px] text-[#eceff1]"
           value={opts.theme}
@@ -458,9 +466,9 @@ export function OrderflowHeatmapPanel() {
           className="bg-[#263238] border border-[#546e7a] rounded px-1 py-0.5 text-[10px] text-[#eceff1]"
           value={opts.market}
           onChange={(e) => {
-            const market = e.target.value
+            const market = e.target.value as 'spot' | 'futures'
             setOpts((p) => ({ ...p, market }))
-            applyOpts({ market })
+            // market change triggers full reboot via effect deps
           }}
         >
           <option value="spot">Spot</option>
@@ -480,7 +488,7 @@ export function OrderflowHeatmapPanel() {
             onChange={(v) => patchOpts((p) => ({ ...p, view: { ...p.view, columnMs: v } }))}
           />
           <Range
-            label="Aggregazione (x tick)"
+            label="Aggregazione"
             value={opts.view.group}
             min={0}
             max={200}
@@ -519,143 +527,47 @@ export function OrderflowHeatmapPanel() {
             step={0.1}
             onChange={(v) => patchOpts((p) => ({ ...p, view: { ...p.view, contrast: v } }))}
           />
-          <Range
-            label="Percentile colore"
-            value={opts.view.percentile}
-            min={80}
-            max={100}
-            step={0.5}
-            onChange={(v) => patchOpts((p) => ({ ...p, view: { ...p.view, percentile: v } }))}
-          />
-          <Range
-            label="Gamma"
-            value={opts.view.gamma}
-            min={0.2}
-            max={2}
-            step={0.05}
-            onChange={(v) => patchOpts((p) => ({ ...p, view: { ...p.view, gamma: v } }))}
-          />
-          <Range
-            label="Spazio destra %"
-            value={opts.view.rightGapPct}
-            min={0}
-            max={40}
-            step={1}
-            onChange={(v) => patchOpts((p) => ({ ...p, view: { ...p.view, rightGapPct: v } }))}
-          />
           <Toggle
             label="Segui prezzo"
             checked={opts.view.followPrice}
             onChange={(v) => patchOpts((p) => ({ ...p, view: { ...p.view, followPrice: v } }))}
           />
 
-          <p className="text-[#90a4ae] uppercase tracking-wider mt-3 mb-2">Bolle</p>
+          <p className="text-[#90a4ae] uppercase tracking-wider mt-3 mb-2">Bolle / pannelli</p>
           <Toggle
-            label="Mostra bolle"
+            label="Bolle"
             checked={opts.bubbles.show}
             onChange={(v) => patchOpts((p) => ({ ...p, bubbles: { ...p.bubbles, show: v } }))}
           />
           <Toggle
-            label="Etichette quantità"
-            checked={opts.bubbles.labels}
-            onChange={(v) => patchOpts((p) => ({ ...p, bubbles: { ...p.bubbles, labels: v } }))}
+            label="DOM"
+            checked={opts.panels.dom}
+            onChange={(v) => patchOpts((p) => ({ ...p, panels: { ...p.panels, dom: v } }))}
           />
-          <label className="block py-0.5 text-[#cfd8dc]">
-            Stile
-            <select
-              className="w-full mt-0.5 bg-[#263238] border border-[#546e7a] rounded px-1 py-0.5 text-[#eceff1]"
-              value={opts.bubbles.style}
-              onChange={(e) =>
-                patchOpts((p) => ({ ...p, bubbles: { ...p.bubbles, style: e.target.value } }))
-              }
-            >
-              <option value="sphere">sphere</option>
-              <option value="flat">flat</option>
-              <option value="ring">ring</option>
-            </select>
-          </label>
-          <Range
-            label="Volume min bolle"
-            value={opts.bubbles.minRatio}
-            min={0}
-            max={0.9}
-            step={0.01}
-            onChange={(v) => patchOpts((p) => ({ ...p, bubbles: { ...p.bubbles, minRatio: v } }))}
+          <Toggle
+            label="Volume / CVD"
+            checked={opts.panels.volume}
+            onChange={(v) =>
+              patchOpts((p) => ({
+                ...p,
+                panels: { ...p.panels, volume: v, cvd: v },
+              }))
+            }
           />
-          <Range
-            label="Dimensione"
-            value={opts.bubbles.size}
-            min={4}
-            max={40}
-            step={1}
-            onChange={(v) => patchOpts((p) => ({ ...p, bubbles: { ...p.bubbles, size: v } }))}
+          <Toggle
+            label="Profile"
+            checked={opts.panels.profile}
+            onChange={(v) => patchOpts((p) => ({ ...p, panels: { ...p.panels, profile: v } }))}
           />
-          <Range
-            label="Raggio max"
-            value={opts.bubbles.maxRadius}
-            min={4}
-            max={60}
-            step={1}
-            onChange={(v) => patchOpts((p) => ({ ...p, bubbles: { ...p.bubbles, maxRadius: v } }))}
-          />
-
-          <p className="text-[#90a4ae] uppercase tracking-wider mt-3 mb-2">Pannelli</p>
-          {(
-            [
-              ['toolbar', 'Toolbar'],
-              ['quickControls', 'Comandi rapidi'],
-              ['dom', 'DOM destra'],
-              ['volume', 'Volume'],
-              ['cvd', 'CVD'],
-              ['bidAsk', 'Linee bid/ask'],
-              ['lastPrice', 'Ultimo prezzo'],
-              ['timeGrid', 'Griglia tempo'],
-              ['crosshair', 'Mirino'],
-              ['profile', 'Volume profile'],
-              ['tape', 'Tape'],
-              ['tools', 'Linee / misura'],
-            ] as const
-          ).map(([k, lab]) => (
-            <Toggle
-              key={k}
-              label={lab}
-              checked={!!opts.panels[k]}
-              onChange={(v) => patchOpts((p) => ({ ...p, panels: { ...p.panels, [k]: v } }))}
-            />
-          ))}
-          <label className="block py-0.5 text-[#cfd8dc]">
-            Volume mode
-            <select
-              className="w-full mt-0.5 bg-[#263238] border border-[#546e7a] rounded px-1 py-0.5 text-[#eceff1]"
-              value={opts.panels.volumeMode}
-              onChange={(e) =>
-                patchOpts((p) => ({ ...p, panels: { ...p.panels, volumeMode: e.target.value } }))
-              }
-            >
-              <option value="volume">volume</option>
-              <option value="delta">delta</option>
-            </select>
-          </label>
-          <Range
-            label="Larghezza DOM"
-            value={opts.panels.domWidth}
-            min={50}
-            max={300}
-            step={5}
-            onChange={(v) => patchOpts((p) => ({ ...p, panels: { ...p.panels, domWidth: v } }))}
-          />
-          <Range
-            label="Altezza volume"
-            value={opts.panels.volumeHeight}
-            min={30}
-            max={200}
-            step={2}
-            onChange={(v) => patchOpts((p) => ({ ...p, panels: { ...p.panels, volumeHeight: v } }))}
+          <Toggle
+            label="Tape"
+            checked={opts.panels.tape}
+            onChange={(v) => patchOpts((p) => ({ ...p, panels: { ...p.panels, tape: v } }))}
           />
 
           <p className="text-[#90a4ae] uppercase tracking-wider mt-3 mb-2">Analisi</p>
           <Toggle
-            label="Muri / ritiri"
+            label="Muri"
             checked={opts.analysis.walls}
             onChange={(v) => patchOpts((p) => ({ ...p, analysis: { ...p.analysis, walls: v } }))}
           />
@@ -674,58 +586,16 @@ export function OrderflowHeatmapPanel() {
             checked={opts.analysis.vwap}
             onChange={(v) => patchOpts((p) => ({ ...p, analysis: { ...p.analysis, vwap: v } }))}
           />
-          <Range
-            label="Wall mult"
-            value={opts.analysis.wallMult}
-            min={2}
-            max={30}
-            step={1}
-            onChange={(v) => patchOpts((p) => ({ ...p, analysis: { ...p.analysis, wallMult: v } }))}
-          />
-          <Range
-            label="Wall min sec"
-            value={opts.analysis.wallMinSec}
-            min={1}
-            max={30}
-            step={1}
-            onChange={(v) => patchOpts((p) => ({ ...p, analysis: { ...p.analysis, wallMinSec: v } }))}
-          />
 
           <p className="text-[#90a4ae] uppercase tracking-wider mt-3 mb-2">Avvisi</p>
           <Toggle
-            label="Avvisi attivi"
+            label="Avvisi"
             checked={opts.alerts.enabled}
             onChange={(v) => patchOpts((p) => ({ ...p, alerts: { ...p.alerts, enabled: v } }))}
           />
-          <Toggle
-            label="Suono"
-            checked={opts.alerts.sound}
-            onChange={(v) => patchOpts((p) => ({ ...p, alerts: { ...p.alerts, sound: v } }))}
-          />
-          <Toggle
-            label="Big trade"
-            checked={opts.alerts.bigTrade}
-            onChange={(v) => patchOpts((p) => ({ ...p, alerts: { ...p.alerts, bigTrade: v } }))}
-          />
-          <Toggle
-            label="Squilibrio"
-            checked={opts.alerts.imbalance}
-            onChange={(v) => patchOpts((p) => ({ ...p, alerts: { ...p.alerts, imbalance: v } }))}
-          />
-          <Toggle
-            label="Muri"
-            checked={opts.alerts.walls}
-            onChange={(v) => patchOpts((p) => ({ ...p, alerts: { ...p.alerts, walls: v } }))}
-          />
-          <Toggle
-            label="Livelli / linee"
-            checked={opts.alerts.levels}
-            onChange={(v) => patchOpts((p) => ({ ...p, alerts: { ...p.alerts, levels: v } }))}
-          />
-
           <p className="text-[#546e7a] mt-3 text-[9px]">
-            Anche tasto destro sul grafico → Impostazioni native del modulo (JSON export/import,
-            colori heat, storico).
+            Modulo locale /orderflow-heatmap.js · demo:never · provider Binance{' '}
+            {opts.market === 'futures' ? 'Futures' : 'Spot'}
           </p>
         </div>
       )}
@@ -745,7 +615,7 @@ export function OrderflowHeatmapPanel() {
 
       <div className="flex flex-wrap items-center gap-2 px-2 py-1 border-t border-[#37474f] text-[10px] text-[#90a4ae] shrink-0">
         <span>
-          Stato:{' '}
+          {symbol} · {opts.market}{' '}
           <b
             className={
               status?.live
@@ -755,9 +625,8 @@ export function OrderflowHeatmapPanel() {
                   : 'text-[#f6465d]'
             }
           >
-            {status?.state ?? '—'}
+            {liveLabel}
           </b>
-          {status?.detail ? ` · ${status.detail}` : ''}
         </span>
         {lastAlert ? (
           <span className="text-[#f0b90b] truncate max-w-[30%]" title={lastAlert}>
@@ -766,7 +635,7 @@ export function OrderflowHeatmapPanel() {
         ) : null}
         {lastClick ? (
           <span className="ml-auto text-[#eaecef] truncate max-w-[40%]" title={lastClick}>
-            Click: {lastClick}
+            {lastClick}
           </span>
         ) : (
           <span className="ml-auto opacity-50">Click prezzo solo se LIVE</span>
