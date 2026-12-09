@@ -1,5 +1,5 @@
 /**
- * Footprint Chart — live trades + real-time candle insight + view controls.
+ * Footprint Chart — live trades + insight + chart-like price scale controls.
  * WidgetKind: footprint
  */
 
@@ -54,37 +54,52 @@ function loadFootprintScript(): Promise<void> {
       if (settled) return
       if (customElements.get('footprint-panel')) {
         settled = true
+        cleanup()
         resolve()
       }
     }
     const fail = (msg: string) => {
       if (settled) return
       settled = true
+      cleanup()
       reject(new Error(msg))
     }
+    const onReady = () => finish()
+    const onErr = (ev: Event) => {
+      const d = (ev as CustomEvent).detail
+      fail(typeof d === 'string' ? d : 'footprint load failed')
+    }
+    const cleanup = () => {
+      document.removeEventListener('footprint-panel-ready', onReady)
+      document.removeEventListener('footprint-panel-error', onErr)
+    }
+    document.addEventListener('footprint-panel-ready', onReady)
+    document.addEventListener('footprint-panel-error', onErr)
+
     const existing = document.querySelector<HTMLScriptElement>('script[data-footprint-panel]')
-    if (existing) {
-      existing.addEventListener('load', () => finish())
-      existing.addEventListener('error', () => fail('Failed to load footprint-panel.js'))
-      if (customElements.get('footprint-panel')) finish()
-      return
+    if (!existing) {
+      const s = document.createElement('script')
+      s.src = '/footprint-panel.js?v=scale1'
+      s.async = true
+      s.dataset.footprintPanel = '1'
+      s.onload = () => {
+        // Full UMD defines sync; bootstrap may load async from CDN
+        window.setTimeout(() => {
+          if (customElements.get('footprint-panel')) finish()
+        }, 80)
+      }
+      s.onerror = () => fail('Failed to load /footprint-panel.js')
+      document.head.appendChild(s)
+    } else if (customElements.get('footprint-panel')) {
+      finish()
     }
-    const s = document.createElement('script')
-    s.src = '/footprint-panel.js?v=live3'
-    s.async = true
-    s.dataset.footprintPanel = '1'
-    s.onload = () => {
-      if (customElements.get('footprint-panel')) finish()
-      else fail('footprint-panel custom element missing after script load')
-    }
-    s.onerror = () => fail('Failed to load /footprint-panel.js')
-    document.head.appendChild(s)
+
     window.setTimeout(() => {
       if (!settled) {
         if (customElements.get('footprint-panel')) finish()
         else fail('Timeout loading footprint-panel')
       }
-    }, 12000)
+    }, 20000)
   })
 }
 
@@ -122,14 +137,20 @@ function shadowClick(el: HTMLElement, id: string, times = 1) {
   for (let i = 0; i < times; i++) btn.click()
 }
 
+/** Zoom scala prezzi (come price scale del chart). */
+function priceZoomIn(el: HTMLElement) {
+  shadowClick(el, '#rIn', 2)
+}
+function priceZoomOut(el: HTMLElement) {
+  shadowClick(el, '#rOut', 2)
+}
 function fitView(el: HTMLElement) {
   shadowClick(el, '#fit', 1)
   shadowClick(el, '#last', 1)
 }
-
 function ensureCellNumbers(el: HTMLElement) {
   shadowClick(el, '#zIn', 2)
-  shadowClick(el, '#rIn', 3)
+  priceZoomIn(el)
   fitView(el)
 }
 
@@ -151,12 +172,10 @@ function analyzeCandle(
   let pocVol = -1
   let buyImb = 0
   let sellImb = 0
-
   const keys = Object.keys(c.v || {})
     .map(Number)
     .filter((k) => Number.isFinite(k))
     .sort((a, b) => a - b)
-
   for (const k of keys) {
     const lv = c.v[String(k)] ?? (c.v as Record<number, { b: number; a: number }>)[k]
     if (!lv) continue
@@ -174,11 +193,9 @@ function analyzeCandle(
     if (below && ask >= imbRatio * Math.max(below.b, 1) && ask >= 2) buyImb++
     if (above && bid >= imbRatio * Math.max(above.a, 1) && bid >= 2) sellImb++
   }
-
   const topBid = [...levels].sort((a, b) => b.bid - a.bid)[0] || null
   const topAsk = [...levels].sort((a, b) => b.ask - a.ask)[0] || null
   const deltaPct = c.vol ? (c.delta / c.vol) * 100 : 0
-
   let story = 'In formazione…'
   if (c.vol > 0) {
     if (buyImb >= 3 && sellImb < 2 && c.delta > 0) {
@@ -196,7 +213,6 @@ function analyzeCandle(
       story = `Vol ${Math.round(c.vol)} · Δ ${c.delta >= 0 ? '+' : ''}${Math.round(c.delta)}`
     }
   }
-
   return {
     o: c.o,
     h: c.h,
@@ -244,9 +260,7 @@ export function FootprintPanel() {
     try {
       const candles = el.getCandles()
       if (!candles?.length) return
-      const last = candles[candles.length - 1]
-      const tick = +tickRef.current || 1
-      setInsight(analyzeCandle(last, tick))
+      setInsight(analyzeCandle(candles[candles.length - 1], +tickRef.current || 1))
     } catch {
       /* */
     }
@@ -272,7 +286,6 @@ export function FootprintPanel() {
   useEffect(() => {
     const wrap = wrapRef.current
     if (!wrap || !ready) return
-
     wrap.innerHTML = ''
     const el = document.createElement('footprint-panel') as FpEl
     tickRef.current = guessTick(symbol, lastPriceRef.current)
@@ -299,15 +312,14 @@ export function FootprintPanel() {
         )
       } else setHoverLevel(null)
     }
-    const onCandle = () => refreshInsight()
     el.addEventListener('fp-hover', onHover)
-    el.addEventListener('fp-candle', onCandle)
+    el.addEventListener('fp-candle', refreshInsight)
 
     const t1 = window.setTimeout(() => {
       ensureCellNumbers(el)
       fitView(el)
-    }, 200)
-    const t2 = window.setTimeout(() => fitView(el), 800)
+    }, 250)
+    const t2 = window.setTimeout(() => fitView(el), 900)
     const iv = window.setInterval(refreshInsight, 1500)
 
     return () => {
@@ -315,7 +327,7 @@ export function FootprintPanel() {
       window.clearTimeout(t2)
       window.clearInterval(iv)
       el.removeEventListener('fp-hover', onHover)
-      el.removeEventListener('fp-candle', onCandle)
+      el.removeEventListener('fp-candle', refreshInsight)
       try {
         wrap.innerHTML = ''
       } catch {
@@ -335,12 +347,7 @@ export function FootprintPanel() {
       el.setAttribute('tick', tickRef.current)
       el.setAttribute('timeframe', tf)
       el.setAttribute('simulate', simulate ? 'true' : 'false')
-      el.config?.({
-        symbol,
-        tick: +tickRef.current,
-        timeframe: +tf,
-        simulate,
-      })
+      el.config?.({ symbol, tick: +tickRef.current, timeframe: +tf, simulate })
       window.setTimeout(() => {
         fitView(el)
         refreshInsight()
@@ -358,7 +365,6 @@ export function FootprintPanel() {
     tradeCountRef.current = 0
     setTradeCount(0)
     setFeedStatus('connecting')
-
     const sub = subscribeTradeFeed(exchange, symbol, {
       onTrade: (t) => {
         const fp = elRef.current
@@ -375,12 +381,7 @@ export function FootprintPanel() {
             /* */
           }
         }
-        fp.pushTrade({
-          ts: t.time,
-          price: t.price,
-          size: t.qty,
-          side: t.aggressor,
-        })
+        fp.pushTrade({ ts: t.time, price: t.price, size: t.qty, side: t.aggressor })
         tradeCountRef.current += 1
         setTradeCount(tradeCountRef.current)
         if (tradeCountRef.current % 12 === 0) shadowClick(fp, '#last', 1)
@@ -450,19 +451,9 @@ export function FootprintPanel() {
               Imb <span className="text-[#2ecc83]">▲{insight.buyImb}</span>{' '}
               <span className="text-[#ff5d73]">▼{insight.sellImb}</span>
             </span>
-            {insight.topAsk && (
-              <span>
-                Max ask @{insight.topAsk.price} ({Math.round(insight.topAsk.ask)})
-              </span>
-            )}
-            {insight.topBid && (
-              <span>
-                Max bid @{insight.topBid.price} ({Math.round(insight.topBid.bid)})
-              </span>
-            )}
           </div>
           {hoverLevel && (
-            <div className="mt-1 text-[10px] text-[#90caf9]">Livello sotto cursore: {hoverLevel}</div>
+            <div className="mt-1 text-[10px] text-[#90caf9]">Livello: {hoverLevel}</div>
           )}
         </div>
       )}
@@ -479,30 +470,35 @@ export function FootprintPanel() {
 
         <span className="w-px h-3 bg-[#232b35] mx-0.5" />
 
+        {/* Scala prezzi — stesso concetto del chart */}
+        <span className="text-[9px] uppercase tracking-wide text-[#5e6673]">Scala</span>
+        <button
+          type="button"
+          className="px-1.5 py-0.5 rounded border border-[#3d4654] text-[#eaecef]"
+          title="Zoom scala prezzi (come sulla price scale del chart)"
+          onClick={() => el() && priceZoomIn(el()!)}
+        >
+          Price +
+        </button>
+        <button
+          type="button"
+          className="px-1.5 py-0.5 rounded border border-[#3d4654] text-[#eaecef]"
+          title="Riduci zoom scala prezzi — vedi più livelli"
+          onClick={() => el() && priceZoomOut(el()!)}
+        >
+          Price −
+        </button>
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#2ecc83]/35 text-[#2ecc83]"
-          title="Adatta la vista alla candela intera (high-low visibili)"
+          title="Auto-scala: high-low della candela in vista"
           onClick={() => el() && fitView(el()!)}
         >
-          Fit candela
+          Auto fit
         </button>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Righe più alte"
-          onClick={() => el() && shadowClick(el()!, '#rIn', 2)}
-        >
-          ↕+
-        </button>
-        <button
-          type="button"
-          className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Righe più basse"
-          onClick={() => el() && shadowClick(el()!, '#rOut', 2)}
-        >
-          ↕−
-        </button>
+
+        <span className="w-px h-3 bg-[#232b35] mx-0.5" />
+
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
@@ -522,7 +518,7 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Ultima candela a destra"
+          title="Ultima candela"
           onClick={() => el() && shadowClick(el()!, '#last', 1)}
         >
           ›|
@@ -548,11 +544,9 @@ export function FootprintPanel() {
 
       {showHelp && (
         <div className="px-2 py-1.5 text-[10px] text-[#9aa4b2] border-b border-[#232b35] bg-[#0b0e11] leading-relaxed shrink-0">
-          <b className="text-[#e6e9ee]">Come leggere</b>: celle <span className="text-[#2ecc83]">verdi</span> =
-          volume ask (buyer) · <span className="text-[#ff5d73]">rosse</span> = volume bid (seller).
-          Bordo forte = <b>imbalance</b>. Aureola <span className="text-[#e6b422]">oro</span> ={' '}
-          <b>POC</b>. Se la candela è tagliata: <b>Fit candela</b> o <b>↕+</b> (più spazio verticale).
-          Hover su un livello = dettaglio in tempo reale.
+          <b className="text-[#e6e9ee]">Scala prezzi (come sul chart)</b>: <b>Price + / −</b> zoomano
+          l’asse verticale; <b>Auto fit</b> adatta high–low. Nel grafico: trascina su/giù per pan del
+          prezzo; rotella + Shift = zoom prezzo. <b>↔</b> = larghezza colonne (numeri nelle celle).
         </div>
       )}
 
