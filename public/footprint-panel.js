@@ -1,30 +1,34 @@
-/*! footprint-panel — base64 assembler (axis scale) */
+/*! footprint-panel bootstrap — loads full module (Shadow DOM component) */
 (function () {
-  var N = 6, parts = new Array(N), left = N;
-  function go() {
-    if (left) return;
-    var b64 = parts.join('').replace(/\s+/g, '');
-    var bin = atob(b64);
-    var u8 = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    var src = new TextDecoder('utf-8').decode(u8);
-    try {
-      (0, eval)(src);
+  if (customElements.get('footprint-panel')) {
+    document.dispatchEvent(new Event('footprint-panel-ready'));
+    return;
+  }
+  // Commit with full ~33KB UMD (before accidental loader overwrite)
+  var src =
+    'https://cdn.jsdelivr.net/gh/Nikipedia1/trading-terminal@ae7acca7fcf362d1d7782d2821e194e1b24839bd/public/footprint-panel.js';
+  var s = document.createElement('script');
+  s.src = src;
+  s.async = true;
+  s.onload = function () {
+    document.dispatchEvent(new Event('footprint-panel-ready'));
+  };
+  s.onerror = function () {
+    // Fallback: same path on GitHub raw
+    var s2 = document.createElement('script');
+    s2.src =
+      'https://raw.githubusercontent.com/Nikipedia1/trading-terminal/ae7acca7fcf362d1d7782d2821e194e1b24839bd/public/footprint-panel.js';
+    s2.onload = function () {
       document.dispatchEvent(new Event('footprint-panel-ready'));
-    } catch (e) {
-      console.error('[footprint-panel]', e);
-      document.dispatchEvent(new CustomEvent('footprint-panel-error', { detail: String(e) }));
-    }
-  }
-  for (var i = 0; i < N; i++) {
-    (function (idx) {
-      fetch('/footprint-panel.parts/a' + idx + '.txt?v=axis1')
-        .then(function (r) { if (!r.ok) throw new Error('a' + idx + ' ' + r.status); return r.text(); })
-        .then(function (t) { parts[idx] = t; left--; go(); })
-        .catch(function (e) {
-          console.error(e);
-          document.dispatchEvent(new CustomEvent('footprint-panel-error', { detail: String(e) }));
-        });
-    })(i);
-  }
+    };
+    s2.onerror = function () {
+      document.dispatchEvent(
+        new CustomEvent('footprint-panel-error', {
+          detail: 'Impossibile caricare footprint-panel.js',
+        })
+      );
+    };
+    document.head.appendChild(s2);
+  };
+  document.head.appendChild(s);
 })();
