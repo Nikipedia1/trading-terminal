@@ -133,7 +133,6 @@ function ensureCellNumbers(el: HTMLElement) {
   fitView(el)
 }
 
-/** Interpret last candle levels for the HUD. */
 function analyzeCandle(
   c: {
     o: number
@@ -155,11 +154,11 @@ function analyzeCandle(
 
   const keys = Object.keys(c.v || {})
     .map(Number)
+    .filter((k) => Number.isFinite(k))
     .sort((a, b) => a - b)
 
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i]
-    const lv = c.v[String(k)] || c.v[k as unknown as string]
+  for (const k of keys) {
+    const lv = c.v[String(k)] ?? (c.v as Record<number, { b: number; a: number }>)[k]
     if (!lv) continue
     const bid = lv.b || 0
     const ask = lv.a || 0
@@ -191,14 +190,8 @@ function analyzeCandle(
         deltaPct > 0
           ? `Candela aggressiva al rialzo (Δ ${deltaPct.toFixed(0)}%)`
           : `Candela aggressiva al ribasso (Δ ${deltaPct.toFixed(0)}%)`
-    } else if (poc != null && topAsk && topBid) {
-      if (topAsk.price > topBid.price && c.c >= c.o) {
-        story = `Assorbimento sul bid vicino a ${topBid.price} · POC ${poc}`
-      } else if (topBid.price < topAsk.price && c.c < c.o) {
-        story = `Offerta attiva sull'ask vicino a ${topAsk.price} · POC ${poc}`
-      } else {
-        story = `Battaglia sul POC ${poc} · Δ ${c.delta >= 0 ? '+' : ''}${Math.round(c.delta)}`
-      }
+    } else if (poc != null) {
+      story = `Battaglia sul POC ${poc} · Δ ${c.delta >= 0 ? '+' : ''}${Math.round(c.delta)}`
     } else {
       story = `Vol ${Math.round(c.vol)} · Δ ${c.delta >= 0 ? '+' : ''}${Math.round(c.delta)}`
     }
@@ -230,6 +223,7 @@ export function FootprintPanel() {
   const elRef = useRef<FpEl | null>(null)
   const lastPriceRef = useRef<number | undefined>(undefined)
   const tickRef = useRef(guessTick(symbol))
+  const tradeCountRef = useRef(0)
 
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -295,7 +289,6 @@ export function FootprintPanel() {
 
     const onHover = (ev: Event) => {
       const d = (ev as CustomEvent).detail as {
-        candle?: { c: number; delta: number; vol: number }
         row?: { price: number; bid: number; ask: number }
       }
       if (d?.row) {
@@ -304,9 +297,7 @@ export function FootprintPanel() {
         setHoverLevel(
           `${price} · bid ${Math.round(bid)} · ask ${Math.round(ask)} · Δ ${delta >= 0 ? '+' : ''}${Math.round(delta)}`
         )
-      } else {
-        setHoverLevel(null)
-      }
+      } else setHoverLevel(null)
     }
     const onCandle = () => refreshInsight()
     el.addEventListener('fp-hover', onHover)
@@ -364,42 +355,41 @@ export function FootprintPanel() {
       setFeedStatus(simulate ? 'demo' : '—')
       return
     }
+    tradeCountRef.current = 0
     setTradeCount(0)
     setFeedStatus('connecting')
 
     const sub = subscribeTradeFeed(exchange, symbol, {
       onTrade: (t) => {
-        const el = elRef.current
-        if (!el?.pushTrade) return
+        const fp = elRef.current
+        if (!fp?.pushTrade) return
         lastPriceRef.current = t.price
         setLastPx(t.price)
         const nextTick = guessTick(symbol, t.price)
         if (nextTick !== tickRef.current) {
           tickRef.current = nextTick
           try {
-            el.config?.({ tick: +nextTick, symbol, simulate: false })
-            el.setAttribute('tick', nextTick)
+            fp.config?.({ tick: +nextTick, symbol, simulate: false })
+            fp.setAttribute('tick', nextTick)
           } catch {
             /* */
           }
         }
-        el.pushTrade({
+        fp.pushTrade({
           ts: t.time,
           price: t.price,
           size: t.qty,
           side: t.aggressor,
         })
-        setTradeCount((n) => n + 1)
-        if (tradeCount % 8 === 0) {
-          // keep last candle in view without fighting user scroll every tick
-          shadowClick(el, '#last', 1)
-        }
+        tradeCountRef.current += 1
+        setTradeCount(tradeCountRef.current)
+        if (tradeCountRef.current % 12 === 0) shadowClick(fp, '#last', 1)
       },
       onStatus: (s) => setFeedStatus(s.status + (s.detail ? ` · ${s.detail}` : '')),
       onError: (e) => setFeedStatus('error · ' + (e.error?.message || 'feed')),
     })
     return () => sub.unsubscribe()
-  }, [ready, simulate, symbol, exchange, tradeCount])
+  }, [ready, simulate, symbol, exchange])
 
   const liveOk = !simulate && feedStatus.startsWith('connected')
   const el = () => elRef.current
@@ -427,7 +417,6 @@ export function FootprintPanel() {
         isPrimary={link.isPrimary}
       />
 
-      {/* Live insight — cosa succede sulla candela */}
       {insight && (
         <div className="px-2 py-1.5 border-b border-[#232b35] bg-[#0d1117] shrink-0">
           <div className="text-[11px] text-[#e6e9ee] font-medium leading-snug">{insight.story}</div>
@@ -443,9 +432,7 @@ export function FootprintPanel() {
             </span>
             <span>
               C{' '}
-              <b className={insight.c >= insight.o ? 'text-[#2ecc83]' : 'text-[#ff5d73]'}>
-                {insight.c}
-              </b>
+              <b className={insight.c >= insight.o ? 'text-[#2ecc83]' : 'text-[#ff5d73]'}>{insight.c}</b>
             </span>
             <span>
               Δ{' '}
@@ -464,12 +451,12 @@ export function FootprintPanel() {
               <span className="text-[#ff5d73]">▼{insight.sellImb}</span>
             </span>
             {insight.topAsk && (
-              <span title="Livello con più volume ask (aggressori buy)">
+              <span>
                 Max ask @{insight.topAsk.price} ({Math.round(insight.topAsk.ask)})
               </span>
             )}
             {insight.topBid && (
-              <span title="Livello con più volume bid (aggressori sell)">
+              <span>
                 Max bid @{insight.topBid.price} ({Math.round(insight.topBid.bid)})
               </span>
             )}
@@ -480,15 +467,12 @@ export function FootprintPanel() {
         </div>
       )}
 
-      {/* Controls: fit candle + zoom axis area */}
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 border-b border-[#232b35] text-[10px] text-[#7d8795] shrink-0">
         <span>
           {symbol}
           {lastPx != null ? <b className="text-[#e6e9ee] ml-1">{lastPx.toLocaleString('en-US')}</b> : null}
         </span>
-        <span
-          className={liveOk ? 'text-[#2ecc83]' : simulate ? 'text-[#e6b422]' : 'text-[#7d8795]'}
-        >
+        <span className={liveOk ? 'text-[#2ecc83]' : simulate ? 'text-[#e6b422]' : 'text-[#7d8795]'}>
           {simulate ? 'SIMULATO' : feedStatus}
           {!simulate && tradeCount > 0 ? ` · ${tradeCount}` : ''}
         </span>
@@ -506,7 +490,7 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Righe più alte — candela e numeri più leggibili"
+          title="Righe più alte"
           onClick={() => el() && shadowClick(el()!, '#rIn', 2)}
         >
           ↕+
@@ -514,7 +498,7 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Righe più basse — più livelli in vista"
+          title="Righe più basse"
           onClick={() => el() && shadowClick(el()!, '#rOut', 2)}
         >
           ↕−
@@ -522,7 +506,7 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Colonne più larghe (celle + numeri)"
+          title="Colonne più larghe"
           onClick={() => el() && shadowClick(el()!, '#zIn', 1)}
         >
           ↔+
@@ -538,7 +522,7 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Vai all'ultima candela (destra)"
+          title="Ultima candela a destra"
           onClick={() => el() && shadowClick(el()!, '#last', 1)}
         >
           ›|
@@ -546,7 +530,6 @@ export function FootprintPanel() {
         <button
           type="button"
           className="px-1.5 py-0.5 rounded border border-[#232b35]"
-          title="Mostra/nascondi legenda"
           onClick={() => setShowHelp((v) => !v)}
         >
           ?
@@ -555,9 +538,7 @@ export function FootprintPanel() {
         <button
           type="button"
           className={`ml-auto px-2 py-0.5 rounded border text-[10px] ${
-            simulate
-              ? 'border-[#e6b422]/40 text-[#e6b422]'
-              : 'border-[#2ecc83]/40 text-[#2ecc83]'
+            simulate ? 'border-[#e6b422]/40 text-[#e6b422]' : 'border-[#2ecc83]/40 text-[#2ecc83]'
           }`}
           onClick={() => setSimulate((v) => !v)}
         >
@@ -567,12 +548,11 @@ export function FootprintPanel() {
 
       {showHelp && (
         <div className="px-2 py-1.5 text-[10px] text-[#9aa4b2] border-b border-[#232b35] bg-[#0b0e11] leading-relaxed shrink-0">
-          <b className="text-[#e6e9ee]">Come leggere</b>: celle <span className="text-[#2ecc83]">verdi</span>{' '}=
-          volume ask (buyer aggressor) · <span className="text-[#ff5d73]">rosse</span> = volume bid
-          (seller aggressor). Bordo evidenziato = <b>imbalance</b> (≥3× livello vicino). Aureola{' '}
-          <span className="text-[#e6b422]">oro</span> = <b>POC</b> (max volume della candela). Barra
-          sotto: Δ, VOL, CΔ. Se la candela è tagliata: <b>Fit candela</b> o <b>↕+</b> (più spazio
-          verticale; l’asse prezzi a destra resta fisso nel canvas).
+          <b className="text-[#e6e9ee]">Come leggere</b>: celle <span className="text-[#2ecc83]">verdi</span> =
+          volume ask (buyer) · <span className="text-[#ff5d73]">rosse</span> = volume bid (seller).
+          Bordo forte = <b>imbalance</b>. Aureola <span className="text-[#e6b422]">oro</span> ={' '}
+          <b>POC</b>. Se la candela è tagliata: <b>Fit candela</b> o <b>↕+</b> (più spazio verticale).
+          Hover su un livello = dettaglio in tempo reale.
         </div>
       )}
 
