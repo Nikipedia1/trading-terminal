@@ -1,16 +1,28 @@
 /**
- * Terminale TV — multi-tile live desk (YouTube / Twitch).
- * Inspired by local Terminale TV panel; runs inside the trading terminal.
- * Optional bridge: POST to http://127.0.0.1:8765/cmd when local avvia.py is running.
+ * Terminale TV — multi-tile + ricerca automatica YouTube.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LiveTvChannel, LiveTvConfigFile, TileContent } from './types'
 
 const CONFIG_URL = '/config/live-tv-channels.json'
 const LS_KEY = 'nacs-livetv-yt-key'
 const LS_N = 'nacs-livetv-tiles'
+const LS_HUNT = 'nacs-livetv-hunt'
+const LS_TOPICS = 'nacs-livetv-topics'
+const LS_EVERY = 'nacs-livetv-every'
+const LS_STEP = 'nacs-livetv-step'
+const LS_QUOTA = 'nacs-livetv-quota'
 const LOCAL_BRIDGE = 'http://127.0.0.1:8765'
+
+const DEFAULT_TOPICS = [
+  'trading live Nasdaq futures',
+  'analisi mercati oggi',
+  'S&P 500 live trading',
+  'analisi DAX FTSE MIB',
+  'Fed BCE ultime notizie',
+  'order flow live',
+]
 
 const BUILTIN: LiveTvChannel[] = [
   {
@@ -50,6 +62,8 @@ const BUILTIN: LiveTvChannel[] = [
   },
 ]
 
+type SearchHit = { vid: string; n: string; by: string; live: boolean }
+
 function buildEmbedSrc(ch: LiveTvChannel, muted: boolean): string | null {
   const o = `autoplay=1&mute=${muted ? 1 : 0}&playsinline=1&rel=0`
   if (ch.twitch) {
@@ -66,21 +80,92 @@ function buildEmbedSrc(ch: LiveTvChannel, muted: boolean): string | null {
   return null
 }
 
-function parseUrl(url: string): Partial<LiveTvChannel> | null {
-  let m: RegExpMatchArray | null
-  if ((m = url.match(/(?:youtu\.be\/|[?&]v=|\/live\/|\/embed\/|\/shorts\/)([\w-]{11})/))) {
-    return { videoId: m[1] }
-  }
-  if ((m = url.match(/(UC[\w-]{22})/))) return { channelId: m[1] }
-  if ((m = url.match(/twitch\.tv\/(\w+)/i))) return { twitch: m[1] }
-  return null
-}
-
 function ytSearchUrl(q: string, live: boolean) {
   return (
     'https://www.youtube.com/results?search_query=' +
     encodeURIComponent(q) +
     (live ? '&sp=EgJAAQ%253D%253D' : '')
+  )
+}
+
+function readLs<T>(k: string, d: T): T {
+  try {
+    const raw = localStorage.getItem(k)
+    if (raw == null) return d
+    return JSON.parse(raw) as T
+  } catch {
+    return d
+  }
+}
+
+function writeLs(k: string, v: unknown) {
+  try {
+    localStorage.setItem(k, JSON.stringify(v))
+  } catch {
+    /* */
+  }
+}
+
+/** YouTube quota day key (PST-ish calendar day). */
+function quotaState(): { d: string; n: number } {
+  const d = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+  }).format(new Date())
+  const q = readLs<{ d?: string; n?: number }>(LS_QUOTA, {})
+  return q.d === d ? { d, n: q.n || 0 } : { d, n: 0 }
+}
+
+function bumpQuota() {
+  const q = quotaState()
+  const next = { d: q.d, n: q.n + 1 }
+  writeLs(LS_QUOTA, next)
+  return next
+}
+
+async function ytSearch(
+  apiKey: string,
+  query: string,
+  live: boolean
+): Promise<SearchHit[]> {
+  const used = quotaState()
+  if (used.n >= 95) throw new Error('limite giornaliero ricerche raggiunto')
+  bumpQuota()
+  const u = new URL('https://www.googleapis.com/youtube/v3/search')
+  u.search = new URLSearchParams({
+    part: 'snippet',
+    type: 'video',
+    maxResults: '8',
+    q: query,
+    key: apiKey,
+    relevanceLanguage: 'it',
+    ...(live ? { eventType: 'live' } : {}),
+  }).toString()
+  if (!live) {
+    u.searchParams.set(
+      'publishedAfter',
+      new Date(Date.now() - 3 * 864e5).toISOString()
+    )
+  }
+  const r = await fetch(u)
+  const d = (await r.json()) as {
+    items?: {
+      id: { videoId: string }
+      snippet: {
+        title: string
+        channelTitle: string
+        liveBroadcastContent: string
+      }
+    }[]
+    error?: { message?: string }
+  }
+  if (!r.ok) throw new Error(d.error?.message || String(r.status))
+  return (
+    d.items?.map((x) => ({
+      vid: x.id.videoId,
+      n: x.snippet.title,
+      by: x.snippet.channelTitle,
+      live: x.snippet.liveBroadcastContent === 'live',
+    })) ?? []
   )
 }
 
@@ -124,11 +209,39 @@ export function LiveTvPanel() {
     }
   })
   const [keyDraft, setKeyDraft] = useState('')
-  const [results, setResults] = useState<
-    { vid: string; n: string; by: string; live: boolean }[]
-  >([])
+  const [results, setResults] = useState<SearchHit[]>([])
+  const [feed, setFeed] = useState<SearchHit[]>([])
   const [status, setStatus] = useState('Terminale TV pronto')
   const [bridgeOk, setBridgeOk] = useState(false)
+
+  const [hunting, setHunting] = useState(() => readLs(LS_HUNT, false))
+  const [topicsText, setTopicsText] = useState(() =>
+    readLs<string[]>(LS_TOPICS, DEFAULT_TOPICS).join('\n')
+  )
+  const [everyMin, setEveryMin] = useState(() => {
+    const v = readLs(LS_EVERY, 15)
+    return Math.max(10, Math.min(240, Number(v) || 15))
+  })
+  const [symbolBias, setSymbolBias] = useState('')
+
+  const stepRef = useRef(readLs(LS_STEP, 0))
+  const nextAtRef = useRef(0)
+  const busyRef = useRef(false)
+  const tilesRef = useRef(tiles)
+  const nRef = useRef(n)
+  const apiKeyRef = useRef(apiKey)
+  const huntingRef = useRef(hunting)
+  const everyRef = useRef(everyMin)
+  const topicsRef = useRef(topicsText)
+  const symbolRef = useRef(symbolBias)
+
+  tilesRef.current = tiles
+  nRef.current = n
+  apiKeyRef.current = apiKey
+  huntingRef.current = hunting
+  everyRef.current = everyMin
+  topicsRef.current = topicsText
+  symbolRef.current = symbolBias
 
   useEffect(() => {
     const ac = new AbortController()
@@ -160,7 +273,7 @@ export function LiveTvPanel() {
           }
         }
       } catch {
-        /* keep builtin */
+        /* */
       }
     })()
     return () => ac.abort()
@@ -174,13 +287,19 @@ export function LiveTvPanel() {
     }
   }, [n])
 
-  // Probe local Terminale TV bridge
+  useEffect(() => {
+    writeLs(LS_HUNT, hunting)
+  }, [hunting])
+
+  useEffect(() => {
+    writeLs(LS_EVERY, everyMin)
+  }, [everyMin])
+
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const r = await fetch(`${LOCAL_BRIDGE}/`, { method: 'GET', mode: 'no-cors' })
-        void r
+        await fetch(`${LOCAL_BRIDGE}/`, { method: 'GET', mode: 'no-cors' })
         if (!cancelled) setBridgeOk(true)
       } catch {
         if (!cancelled) setBridgeOk(false)
@@ -220,18 +339,117 @@ export function LiveTvPanel() {
     setStatus(`▶ ${ch.name} · riquadro ${slot + 1}`)
   }, [sel])
 
+  const runHunt = useCallback(async () => {
+    if (!huntingRef.current || busyRef.current) return
+    const key = apiKeyRef.current.trim()
+    if (!key) {
+      setStatus('Auto: inserisci YouTube API key')
+      return
+    }
+    if (Date.now() < nextAtRef.current) return
+    if (quotaState().n >= 80) {
+      setStatus('Auto: limite 80 ricerche/giorno raggiunto')
+      return
+    }
+
+    busyRef.current = true
+    nextAtRef.current = Date.now() + everyRef.current * 60_000
+
+    const topics = topicsRef.current
+      .split('\n')
+      .map((x) => x.trim())
+      .filter(Boolean)
+    const list = topics.length ? topics : DEFAULT_TOPICS
+    const step = stepRef.current
+    const live = step % 2 === 0
+    const bias = symbolRef.current.trim()
+    const topic = bias
+      ? `${bias} trading`
+      : list[Math.floor(step / 2) % list.length]!
+    stepRef.current = step + 1
+    writeLs(LS_STEP, stepRef.current)
+
+    setStatus(`Auto cerco: ${topic}${live ? ' · LIVE' : ''}…`)
+    try {
+      const found = await ytSearch(key, topic, live)
+      setFeed((prev) => {
+        const seen = new Set(prev.map((v) => v.vid))
+        return found.filter((v) => !seen.has(v.vid)).concat(prev).slice(0, 12)
+      })
+      setResults(found)
+
+      const liveHit = found.find((x) => x.live)
+      const slot = Math.max(0, nRef.current - 1)
+      if (liveHit && nRef.current > 1) {
+        const already = tilesRef.current.some((t) => t?.videoId === liveHit.vid)
+        if (!already) {
+          setTiles((t) => {
+            const next = [...t]
+            next[slot] = {
+              id: liveHit.vid,
+              name: liveHit.n,
+              videoId: liveHit.vid,
+            }
+            return next
+          })
+          setStatus(`Auto ▶ ${liveHit.n.slice(0, 40)}`)
+        } else {
+          setStatus(`Auto: ${found.length} hit · già in play`)
+        }
+      } else {
+        setStatus(
+          found.length
+            ? `Auto: ${found.length} risultati · ${topic}`
+            : `Auto: nessun risultato · ${topic}`
+        )
+      }
+    } catch (e) {
+      setStatus(e instanceof Error ? `Auto: ${e.message}` : 'Auto fallita')
+    } finally {
+      busyRef.current = false
+    }
+  }, [])
+
+  // Interval tick for autonomous search
+  useEffect(() => {
+    if (!hunting) return
+    void runHunt()
+    const id = window.setInterval(() => void runHunt(), 5000)
+    return () => window.clearInterval(id)
+  }, [hunting, runHunt])
+
+  // Symbol from Labs / market optional: listen postMessage
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as { symbol?: string; cmd?: string } | null
+      if (!d || typeof d !== 'object') return
+      if (typeof d.symbol === 'string' && d.symbol.trim()) {
+        setSymbolBias(d.symbol.trim().slice(0, 40))
+        nextAtRef.current = 0
+        void runHunt()
+      }
+      if (typeof d.cmd === 'string') void runCommand(d.cmd)
+    }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runHunt])
+
   const runCommand = useCallback(
     async (text: string) => {
       const s = text.trim()
       if (!s) return
       const low = s.toLowerCase()
+      void bridgeCmd({ cmd: s })
 
-      // Forward to local avvia.py if present
-      void bridgeCmd(
-        low.startsWith('live ') || low.startsWith('video ')
-          ? { cmd: s }
-          : { cmd: s }
-      )
+      if (low.startsWith('symbol ') || low.startsWith('simbolo ')) {
+        const sym = s.replace(/^(symbol|simbolo)\s+/i, '').trim()
+        setSymbolBias(sym)
+        nextAtRef.current = 0
+        setStatus(`Bias simbolo: ${sym}`)
+        void runHunt()
+        return
+      }
 
       const byKey = channels.find(
         (c) => c.key === low || c.name.toLowerCase() === low || c.id === low
@@ -246,7 +464,7 @@ export function LiveTvPanel() {
       setStatus(live ? `Dirette: ${q2}` : `Video: ${q2}`)
       window.open(ytSearchUrl(live ? q2 + ' trading' : q2, live), '_blank', 'noopener')
     },
-    [channels, play]
+    [channels, play, runHunt]
   )
 
   const searchApi = useCallback(async () => {
@@ -259,47 +477,11 @@ export function LiveTvPanel() {
     }
     setStatus('Cerco…')
     try {
-      const u = new URL('https://www.googleapis.com/youtube/v3/search')
-      u.search = new URLSearchParams({
-        part: 'snippet',
-        type: 'video',
-        maxResults: '8',
-        q: query,
-        key: apiKey,
-        relevanceLanguage: 'it',
-        ...(onlyLive ? { eventType: 'live' } : {}),
-      }).toString()
-      const r = await fetch(u)
-      const d = (await r.json()) as {
-        items?: {
-          id: { videoId: string }
-          snippet: {
-            title: string
-            channelTitle: string
-            liveBroadcastContent: string
-          }
-        }[]
-        error?: { message?: string }
-      }
-      if (!r.ok) throw new Error(d.error?.message || String(r.status))
-      const list =
-        d.items?.map((x) => ({
-          vid: x.id.videoId,
-          n: x.snippet.title,
-          by: x.snippet.channelTitle,
-          live: x.snippet.liveBroadcastContent === 'live',
-        })) ?? []
+      const list = await ytSearch(apiKey, query, onlyLive)
       setResults(list)
       setStatus(list.length ? `${list.length} risultati` : 'Nessun risultato')
       if (list[0] && onlyLive) {
-        play(
-          {
-            id: list[0].vid,
-            name: list[0].n,
-            videoId: list[0].vid,
-          },
-          sel
-        )
+        play({ id: list[0].vid, name: list[0].n, videoId: list[0].vid }, sel)
       }
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Ricerca fallita')
@@ -315,6 +497,17 @@ export function LiveTvPanel() {
       /* */
     }
     setStatus(k ? 'API key salvata' : 'API key rimossa')
+    nextAtRef.current = 0
+  }
+
+  const saveTopics = () => {
+    const list = topicsText
+      .split('\n')
+      .map((x) => x.trim())
+      .filter(Boolean)
+    writeLs(LS_TOPICS, list.length ? list : DEFAULT_TOPICS)
+    setStatus(`Topics salvati (${list.length || DEFAULT_TOPICS.length})`)
+    nextAtRef.current = 0
   }
 
   const gridStyle = useMemo(() => {
@@ -323,9 +516,10 @@ export function LiveTvPanel() {
     return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr' }
   }, [n])
 
+  const quota = quotaState()
+
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#090c10] text-[#d6dee8] text-[11px]">
-      {/* Header */}
       <div className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 border-b border-[#222b36] shrink-0">
         <span className="text-[#ffb000] font-bold tracking-[0.12em] text-[10px]">TERMINALE TV</span>
         <input
@@ -337,9 +531,8 @@ export function LiveTvPanel() {
               setCmd('')
             }
           }}
-          placeholder="sky · bloomberg · live nasdaq · /"
-          className="flex-1 min-w-[120px] bg-[#11161d] border border-[#222b36] rounded px-2 py-1 font-mono text-[11px] text-[#d6dee8] outline-none focus:border-[#ffb000]"
-          aria-label="Comando TV"
+          placeholder="sky · symbol NASDAQ · live dax"
+          className="flex-1 min-w-[100px] bg-[#11161d] border border-[#222b36] rounded px-2 py-1 font-mono text-[11px] outline-none focus:border-[#ffb000]"
         />
         {[1, 2, 4].map((v) => (
           <button
@@ -347,9 +540,7 @@ export function LiveTvPanel() {
             type="button"
             onClick={() => setN(v)}
             className={`px-2 py-0.5 rounded border ${
-              n === v
-                ? 'border-[#ffb000] text-[#ffb000]'
-                : 'border-[#222b36] text-[#7d8b9c]'
+              n === v ? 'border-[#ffb000] text-[#ffb000]' : 'border-[#222b36] text-[#7d8b9c]'
             }`}
           >
             {v}
@@ -358,28 +549,41 @@ export function LiveTvPanel() {
         <button
           type="button"
           onClick={() => setMuted((m) => !m)}
-          className="px-2 py-0.5 rounded border border-[#222b36] text-[#7d8b9c] hover:text-[#ffb000]"
+          className="px-2 py-0.5 rounded border border-[#222b36] text-[#7d8b9c]"
         >
           {muted ? 'Mute' : 'Audio'}
         </button>
-        <span className="text-[9px] text-[#7d8b9c] ml-auto truncate max-w-[10rem]" title={status}>
-          {bridgeOk ? '● bridge' : '○'} {status}
+        <button
+          type="button"
+          onClick={() => {
+            setHunting((h) => !h)
+            nextAtRef.current = 0
+          }}
+          className={`px-2 py-0.5 rounded border font-semibold ${
+            hunting
+              ? 'border-[#0ecb81]/60 text-[#0ecb81] bg-[#0ecb81]/10'
+              : 'border-[#222b36] text-[#7d8b9c]'
+          }`}
+          title="Ricerca automatica YouTube"
+        >
+          Auto {hunting ? 'ON' : 'OFF'}
+        </button>
+        <span className="text-[9px] text-[#7d8b9c] ml-auto truncate max-w-[12rem]" title={status}>
+          {bridgeOk ? '●' : '○'} {status}
         </span>
       </div>
 
       <div className="flex-1 min-h-0 flex">
-        {/* Channels */}
-        <aside className="w-[132px] shrink-0 overflow-y-auto border-r border-[#222b36] bg-[#11161d] p-1.5">
+        <aside className="w-[120px] shrink-0 overflow-y-auto border-r border-[#222b36] bg-[#11161d] p-1.5">
           {groups.map(([g, list]) => (
             <div key={g} className="mb-2">
-              <div className="text-[9px] uppercase tracking-wider text-[#7d8b9c] mb-1 px-0.5">{g}</div>
+              <div className="text-[9px] uppercase tracking-wider text-[#7d8b9c] mb-1">{g}</div>
               {list.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => play(c)}
-                  className="block w-full text-left px-1.5 py-1 rounded text-[10px] text-[#d6dee8] hover:bg-[#1a222d] truncate"
-                  title={c.name}
+                  className="block w-full text-left px-1.5 py-1 rounded text-[10px] hover:bg-[#1a222d] truncate"
                 >
                   {c.name}
                 </button>
@@ -388,8 +592,7 @@ export function LiveTvPanel() {
           ))}
         </aside>
 
-        {/* Grid */}
-        <div className="flex-1 min-w-0 min-h-0 grid gap-0.5 p-0.5 bg-[#000]" style={gridStyle}>
+        <div className="flex-1 min-w-0 min-h-0 grid gap-0.5 p-0.5 bg-black" style={gridStyle}>
           {Array.from({ length: n }, (_, i) => {
             const ch = tiles[i]
             const src = ch ? buildEmbedSrc(ch, muted) : null
@@ -421,11 +624,11 @@ export function LiveTvPanel() {
                     </button>
                   )}
                 </div>
-                <div className="flex-1 min-h-0 relative bg-black">
+                <div className="flex-1 min-h-0 relative">
                   {src ? (
                     <iframe
                       key={`${i}-${ch?.id}-${muted}`}
-                      title={ch?.name ?? `tile-${i}`}
+                      title={ch?.name ?? `t${i}`}
                       src={src}
                       className="absolute inset-0 w-full h-full border-0"
                       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
@@ -433,13 +636,9 @@ export function LiveTvPanel() {
                       referrerPolicy="strict-origin-when-cross-origin"
                     />
                   ) : (
-                    <button
-                      type="button"
-                      className="absolute inset-0 flex items-center justify-center text-[#7d8b9c] text-[10px] px-2 text-center"
-                      onClick={() => setSel(i)}
-                    >
-                      Seleziona riquadro, poi un canale
-                    </button>
+                    <div className="absolute inset-0 flex items-center justify-center text-[#7d8b9c] text-[10px]">
+                      Vuoto
+                    </div>
                   )}
                 </div>
               </div>
@@ -447,23 +646,67 @@ export function LiveTvPanel() {
           })}
         </div>
 
-        {/* Search side */}
-        <aside className="w-[150px] shrink-0 overflow-y-auto border-l border-[#222b36] bg-[#11161d] p-1.5 flex flex-col gap-1.5">
-          <div className="text-[9px] uppercase tracking-wider text-[#7d8b9c]">Ricerca</div>
+        <aside className="w-[168px] shrink-0 overflow-y-auto border-l border-[#222b36] bg-[#11161d] p-1.5 flex flex-col gap-1.5">
+          <div className="text-[9px] uppercase tracking-wider text-[#7d8b9c]">Ricerca auto</div>
+          <p className="text-[9px] text-[#7d8b9c] leading-snug">
+            Quota oggi: {quota.n}/80 · ogni {everyMin} min
+            {symbolBias ? ` · bias ${symbolBias}` : ''}
+          </p>
+          <label className="text-[9px] text-[#7d8b9c]">
+            Intervallo (min)
+            <input
+              type="number"
+              min={10}
+              max={240}
+              value={everyMin}
+              onChange={(e) =>
+                setEveryMin(Math.max(10, Math.min(240, Number(e.target.value) || 15)))
+              }
+              className="w-full mt-0.5 bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px]"
+            />
+          </label>
+          <label className="text-[9px] text-[#7d8b9c]">
+            Argomenti (1 per riga)
+            <textarea
+              value={topicsText}
+              onChange={(e) => setTopicsText(e.target.value)}
+              rows={5}
+              className="w-full mt-0.5 bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px] font-mono"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={saveTopics}
+            className="border border-[#222b36] rounded py-0.5 hover:border-[#ffb000]"
+          >
+            Salva topics
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              nextAtRef.current = 0
+              void runHunt()
+            }}
+            className="border border-[#222b36] rounded py-0.5 hover:border-[#0ecb81] text-[#0ecb81]"
+          >
+            Esegui ora
+          </button>
+
+          <div className="text-[9px] uppercase tracking-wider text-[#7d8b9c] mt-1">Manuale</div>
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void searchApi()
             }}
-            placeholder="analisi DAX…"
+            placeholder="query…"
             className="w-full bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px]"
           />
           <div className="flex gap-1">
             <button
               type="button"
               onClick={() => void searchApi()}
-              className="flex-1 border border-[#222b36] rounded py-0.5 hover:border-[#ffb000] hover:text-[#ffb000]"
+              className="flex-1 border border-[#222b36] rounded py-0.5"
             >
               Cerca
             </button>
@@ -471,34 +714,35 @@ export function LiveTvPanel() {
               type="button"
               onClick={() => setOnlyLive((v) => !v)}
               className={`px-1.5 rounded border ${
-                onlyLive ? 'border-[#ff4d4f] text-[#ff4d4f]' : 'border-[#222b36] text-[#7d8b9c]'
+                onlyLive ? 'border-[#ff4d4f] text-[#ff4d4f]' : 'border-[#222b36]'
               }`}
             >
               LIVE
             </button>
           </div>
-          <div className="flex flex-col gap-0.5 max-h-28 overflow-y-auto">
-            {results.map((v) => (
+
+          <div className="flex flex-col gap-0.5 max-h-24 overflow-y-auto">
+            {(feed.length ? feed : results).map((v) => (
               <button
                 key={v.vid}
                 type="button"
-                onClick={() =>
-                  play({ id: v.vid, name: v.n, videoId: v.vid }, sel)
-                }
+                onClick={() => play({ id: v.vid, name: v.n, videoId: v.vid }, sel)}
                 className="text-left text-[9px] px-1 py-0.5 rounded hover:bg-[#1a222d] truncate"
                 title={v.n}
               >
-                {v.live ? '● ' : ''}{v.n}
+                {v.live ? '● ' : ''}
+                {v.n}
               </button>
             ))}
           </div>
+
           <div className="mt-auto border-t border-[#222b36] pt-1.5">
             <div className="text-[9px] text-[#7d8b9c] mb-0.5">YouTube API key</div>
             <input
               type="password"
               value={keyDraft || apiKey}
               onChange={(e) => setKeyDraft(e.target.value)}
-              placeholder="opzionale"
+              placeholder="obbligatoria per Auto"
               className="w-full bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px] mb-1"
             />
             <button
@@ -506,11 +750,8 @@ export function LiveTvPanel() {
               onClick={saveKey}
               className="w-full border border-[#222b36] rounded py-0.5 hover:border-[#ffb000]"
             >
-              Salva
+              Salva key
             </button>
-            <p className="text-[8px] text-[#7d8b9c] mt-1 leading-snug">
-              Bridge locale: avvia.py su :8765 · invia simboli/cmd al pannello desktop.
-            </p>
           </div>
         </aside>
       </div>
