@@ -1,36 +1,146 @@
 {
-  "version": 1,
+  "version": 2,
   "defaultChannelId": "bloomberg",
   "channels": [
     {
       "id": "bloomberg",
-      "name": "Bloomberg",
-      "channelId": "UCIALMKvObZNtJ6AmdCLP7Lw"
+      "name": "Bloomberg TV",
+      "channelId": "UCIALMKvObZNtJ6AmdCLP7Lg",
+      "group": "Mercati",
+      "key": "bloomberg"
     },
     {
       "id": "cnbc",
       "name": "CNBC",
-      "channelId": "UCvJJ_dzjViJCoIub-nFxaaQ"
+      "channelId": "UCvJJ_dzjViJCoI5-nFxaaQ",
+      "group": "Mercati",
+      "key": "cnbc"
     },
     {
-      "id": "yahoo-finance",
+      "id": "yahoo",
       "name": "Yahoo Finance",
-      "channelId": "UCEAZeUIeJs0IjQiqawcJinQ"
+      "channelId": "UCEAZeUIeJs0IjQiqTCdVSIg",
+      "group": "Mercati",
+      "key": "yahoo"
     },
     {
-      "id": "sky-news",
+      "id": "kitco",
+      "name": "Kitco NEWS",
+      "channelId": "UC9vs8GyaMC0u3hBfu0r8Q8Q",
+      "group": "Mercati",
+      "key": "kitco"
+    },
+    {
+      "id": "skynews",
       "name": "Sky News",
-      "channelId": "UCoMdktPbSTixAy1OQxDx4Dw"
+      "channelId": "UCoMdktPbSTixAyN-l0bp7A",
+      "group": "News",
+      "key": "skynews"
+    },
+    {
+      "id": "sky",
+      "name": "Sky TG24",
+      "channelId": "UCz6E3lF72mb6uoJ-mOlNo2A",
+      "group": "News",
+      "key": "sky"
     },
     {
       "id": "france24",
       "name": "France 24 English",
-      "channelId": "UCQfwfsi5VrQ8yKZ-UWmAEFg"
+      "channelId": "UCQfwfsi5VrQ8yKZ-UWmAEFg",
+      "group": "News",
+      "key": "france24"
     },
     {
       "id": "dw",
       "name": "DW News",
-      "channelId": "UCknLrEdhRCp1aegoMqRaCZg"
+      "channelId": "UCknLrEdhRCp1aegoMqRaCZg",
+      "group": "News",
+      "key": "dw"
+    },
+    {
+      "id": "euronews",
+      "name": "Euronews",
+      "channelId": "UCSrZ3UV4jOidv8ppoVuvW9Q",
+      "group": "News",
+      "key": "euronews"
+    },
+    {
+      "id": "aljazeera",
+      "name": "Al Jazeera English",
+      "channelId": "UCNye-wNBqNL5ZzHSJj3l8Bg",
+      "group": "News",
+      "key": "aljazeera"
+    },
+    {
+      "id": "bbc",
+      "name": "BBC News",
+      "channelId": "UC16niRr50-MSBwiO3YDb3RA",
+      "group": "News",
+      "key": "bbc"
+    },
+    {
+      "id": "nasdaq",
+      "name": "Nasdaq",
+      "channelId": "UC3XofbD5o0y4aQOHDRd0_w",
+      "group": "Mercati",
+      "key": "nasdaq"
+    },
+    {
+      "id": "tradingview",
+      "name": "TradingView",
+      "channelId": "UCfO5LgwstbAiNkF3hq2O-ow",
+      "group": "Trading",
+      "key": "tradingview"
+    },
+    {
+      "id": "tradertv",
+      "name": "TraderTV Live",
+      "find": "TraderTV Live stream",
+      "group": "Trading",
+      "key": "tradertv"
+    },
+    {
+      "id": "warrior",
+      "name": "Warrior Trading",
+      "find": "Warrior Trading live",
+      "group": "Trading",
+      "key": "warrior"
+    },
+    {
+      "id": "bearbull",
+      "name": "Bear Bull Traders",
+      "find": "Bear Bull Traders live",
+      "group": "Trading",
+      "key": "bearbull"
+    },
+    {
+      "id": "smb",
+      "name": "SMB Capital",
+      "find": "SMB Capital live trading",
+      "group": "Trading",
+      "key": "smb"
+    },
+    {
+      "id": "ross",
+      "name": "Ross Cameron",
+      "find": "Ross Cameron live trading",
+      "group": "Trading",
+      "key": "ross"
+    },
+    {
+      "id": "humbled",
+      "name": "Humbled Trader",
+      "find": "Humbled Trader live",
+      "group": "Trading",
+      "key": "humbled"
+    },
+    {
+      "id": "italian",
+      "name": "Trading italiano",
+      "find": "trading live italiano",
+      "group": "Trading",
+      "key": "italiano"
     }
   ]
 }
