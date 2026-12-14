@@ -1,5 +1,5 @@
 /**
- * Terminale TV — multi-tile, catalogo esteso, video sempre in embed (niente uscita).
+ * Terminale TV — multi-tile (1–9), catalogo esteso, embed in-panel.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -53,7 +53,6 @@ function ytSearchUrl(q: string, live: boolean) {
   )
 }
 
-/** Solo fallback manuale — la riproduzione principale resta nell'iframe. */
 function openExternal(ch: LiveTvChannel) {
   if (ch.ext) {
     window.open(ch.ext, '_blank', 'noopener')
@@ -210,12 +209,13 @@ export function LiveTvPanel() {
   const [n, setN] = useState(() => {
     try {
       const v = Number(localStorage.getItem(LS_N))
-      return v === 1 || v === 2 || v === 4 ? v : 2
+      if (Number.isFinite(v) && v >= 1 && v <= 12) return Math.floor(v)
     } catch {
-      return 2
+      /* */
     }
+    return 4
   })
-  const [tiles, setTiles] = useState<TileContent[]>(() => [null, null, null, null])
+  const [tiles, setTiles] = useState<TileContent[]>(() => Array.from({ length: 12 }, () => null))
   const [sel, setSel] = useState(0)
   const [muted, setMuted] = useState(true)
   const [cmd, setCmd] = useState('')
@@ -305,6 +305,11 @@ export function LiveTvPanel() {
     } catch {
       /* */
     }
+    setTiles((prev) => {
+      const next = [...prev]
+      while (next.length < Math.max(n, 12)) next.push(null)
+      return next
+    })
   }, [n])
 
   useEffect(() => {
@@ -586,9 +591,12 @@ export function LiveTvPanel() {
   }
 
   const gridStyle = useMemo(() => {
-    if (n === 1) return { gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }
+    if (n <= 1) return { gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }
     if (n === 2) return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr' }
-    return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr' }
+    if (n === 3) return { gridTemplateColumns: '1fr 1fr 1fr', gridTemplateRows: '1fr' }
+    if (n === 4) return { gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr' }
+    if (n === 6) return { gridTemplateColumns: '1fr 1fr 1fr', gridTemplateRows: '1fr 1fr' }
+    return { gridTemplateColumns: '1fr 1fr 1fr', gridTemplateRows: '1fr 1fr 1fr' }
   }, [n])
 
   const quota = quotaState()
@@ -607,9 +615,9 @@ export function LiveTvPanel() {
             }
           }}
           placeholder="bloomberg · live nasdaq · warrior"
-          className="flex-1 min-w-[100px] bg-[#11161d] border border-[#222b36] rounded px-2 py-1 font-mono text-[11px] outline-none focus:border-[#ffb000]"
+          className="flex-1 min-w-[80px] bg-[#11161d] border border-[#222b36] rounded px-2 py-1 font-mono text-[11px] outline-none focus:border-[#ffb000]"
         />
-        {[1, 2, 4].map((v) => (
+        {[1, 2, 3, 4, 6, 9].map((v) => (
           <button
             key={v}
             type="button"
@@ -617,6 +625,7 @@ export function LiveTvPanel() {
             className={`px-2 py-0.5 rounded border ${
               n === v ? 'border-[#ffb000] text-[#ffb000]' : 'border-[#222b36] text-[#7d8b9c]'
             }`}
+            title={`${v} riquadri`}
           >
             {v}
           </button>
@@ -822,9 +831,6 @@ export function LiveTvPanel() {
             <button type="button" onClick={saveKey} className="w-full border border-[#222b36] rounded py-0.5">
               Salva key
             </button>
-            <p className="text-[8px] text-[#7d8b9c] mt-1 leading-snug">
-              I video si aprono nell'iframe del terminale. API key obbligatoria per ricerca e canali «find».
-            </p>
           </div>
         </aside>
       </div>
