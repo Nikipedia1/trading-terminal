@@ -1,6 +1,6 @@
 /**
  * NACS Labs Agent — left rail.
- * Research on live context + autonomous panel open (no suggestion chips).
+ * Composer always pinned to bottom of the rail.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -309,8 +309,9 @@ export function TradingChatRail() {
 
   return (
     <aside
-      className="h-full min-h-0 shrink-0 flex flex-col border-r border-[#1e2329] bg-gradient-to-b from-[#0c1016] via-[#0b0e11] to-[#0a0c10] relative z-[40] overflow-hidden"
-      style={{ width }}
+      className="h-full min-h-0 max-h-full shrink-0 flex flex-col border-r border-[#1e2329] bg-gradient-to-b from-[#0c1016] via-[#0b0e11] to-[#0a0c10] relative z-[40] overflow-hidden"
+      style={{ width, height: '100%', maxHeight: '100%' }}
+      data-testid="trading-chat-rail"
       data-tour="trading-chat-rail"
     >
       <div
@@ -429,78 +430,79 @@ export function TradingChatRail() {
         ))}
       </div>
 
-      {/* Messages — takes remaining space only */}
-      <div
-        ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5"
-      >
-        {msgs.map((m) => (
-          <div
-            key={m.id}
-            className={`text-[12px] leading-relaxed max-w-[96%] ${
-              m.role === 'user'
-                ? 'ml-auto bg-[#1a1f27] text-[#eaecef] rounded-2xl rounded-br-md px-3 py-2 border border-[#2b3139]/60'
-                : m.role === 'sys'
-                  ? 'text-[#5e6673] text-[11px]'
-                  : m.role === 'agent'
-                    ? 'mr-auto text-[11px] text-[#f0b90b]/90 border border-[#f0b90b]/20 bg-[#f0b90b]/[0.06] rounded-xl px-2.5 py-1.5'
-                    : 'mr-auto bg-[#0e1218] border border-[#1e2329] text-[#cfd5df] rounded-2xl rounded-bl-md px-3 py-2 whitespace-pre-wrap'
-            }`}
-          >
-            {m.role === 'ai' && (
-              <div className="text-[9px] uppercase tracking-[0.14em] text-[#f0b90b]/80 mb-1">
-                Research
-              </div>
-            )}
-            {m.text.split('**').map((chunk, i) =>
-              i % 2 === 1 ? (
-                <strong key={i} className="text-[#eaecef]">
-                  {chunk}
-                </strong>
-              ) : (
-                <span key={i}>{chunk}</span>
-              )
-            )}
-          </div>
-        ))}
-        {busy && (
-          <div className="text-[11px] text-[#848e9c] flex items-center gap-2">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#f0b90b] animate-pulse" />
-            Labs Agent · elaboro…
-          </div>
-        )}
-      </div>
-
-      {/* Composer — sempre in fondo alla rail */}
-      <div
-        className="shrink-0 sticky bottom-0 z-20 border-t border-[#f0b90b]/25 bg-[#0b0e11] shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
-        data-tour="labs-composer"
-      >
-        <form
-          className="p-3 flex gap-2 items-stretch"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void send(input)
-          }}
+      <div className="flex-1 min-h-0 relative overflow-hidden">
+        <div
+          ref={scrollRef}
+          className="absolute inset-0 overflow-y-auto px-3 pt-3 pb-[72px] space-y-2.5"
         >
-          <input
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Scrivi qui…"
-            aria-label="Messaggio Labs Agent"
-            className="flex-1 min-w-0 h-11 bg-[#12161c] border border-[#2b3139] rounded-xl px-3 text-[13px] text-[#eaecef] outline-none focus:border-[#f0b90b] placeholder:text-[#5e6673]"
-            disabled={busy}
-            autoComplete="off"
-          />
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            className="h-11 px-4 rounded-xl bg-[#f0b90b] text-[#0b0e11] text-[13px] font-semibold disabled:opacity-40 hover:bg-[#fcd535] shrink-0"
+          {msgs.map((m) => (
+            <div
+              key={m.id}
+              className={`text-[12px] leading-relaxed max-w-[96%] ${
+                m.role === 'user'
+                  ? 'ml-auto bg-[#1a1f27] text-[#eaecef] rounded-2xl rounded-br-md px-3 py-2 border border-[#2b3139]/60'
+                  : m.role === 'sys'
+                    ? 'text-[#5e6673] text-[11px]'
+                    : m.role === 'agent'
+                      ? 'mr-auto text-[11px] text-[#f0b90b]/90 border border-[#f0b90b]/20 bg-[#f0b90b]/[0.06] rounded-xl px-2.5 py-1.5'
+                      : 'mr-auto bg-[#0e1218] border border-[#1e2329] text-[#cfd5df] rounded-2xl rounded-bl-md px-3 py-2 whitespace-pre-wrap'
+              }`}
+            >
+              {m.role === 'ai' && (
+                <div className="text-[9px] uppercase tracking-[0.14em] text-[#f0b90b]/80 mb-1">
+                  Research
+                </div>
+              )}
+              {m.text.split('**').map((chunk, i) =>
+                i % 2 === 1 ? (
+                  <strong key={i} className="text-[#eaecef]">
+                    {chunk}
+                  </strong>
+                ) : (
+                  <span key={i}>{chunk}</span>
+                )
+              )}
+            </div>
+          ))}
+          {busy && (
+            <div className="text-[11px] text-[#848e9c] flex items-center gap-2">
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#f0b90b] animate-pulse" />
+              Labs Agent · elaboro…
+            </div>
+          )}
+        </div>
+
+        <div
+          className="absolute left-0 right-0 bottom-0 z-30 border-t-2 border-[#f0b90b]/50 bg-[#0b0e11] pt-2 pb-2 px-2 shadow-[0_-12px_32px_rgba(0,0,0,0.55)]"
+          data-testid="labs-composer"
+          data-tour="labs-composer"
+        >
+          <form
+            className="flex gap-2 items-center"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void send(input)
+            }}
           >
-            Run
-          </button>
-        </form>
+            <input
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Scrivi qui…"
+              aria-label="Messaggio Labs Agent"
+              className="flex-1 min-w-0 h-12 bg-[#12161c] border border-[#f0b90b]/40 rounded-xl px-3 text-[14px] text-[#eaecef] outline-none focus:border-[#f0b90b] placeholder:text-[#848e9c]"
+              disabled={busy}
+              autoComplete="off"
+            />
+            <button
+              type="submit"
+              disabled={busy || !input.trim()}
+              className="h-12 px-4 rounded-xl bg-[#f0b90b] text-[#0b0e11] text-[14px] font-bold disabled:opacity-40 hover:bg-[#fcd535] shrink-0"
+            >
+              Run
+            </button>
+          </form>
+        </div>
       </div>
     </aside>
   )
