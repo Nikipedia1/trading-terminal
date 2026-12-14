@@ -77,7 +77,7 @@ export function TradingChatRail() {
     {
       id: ++seq,
       role: 'agent',
-      text: 'NACS Labs Agent online. Posso analizzare il mercato, aprire i pannelli del desk e rispondere sul contesto live. Scrivi pure in linguaggio naturale.',
+      text: 'NACS Labs Agent online. Scrivi sotto per analizzare il mercato o aprire pannelli.',
     },
   ])
   const [api] = useState<AiApiSettings>(() =>
@@ -85,6 +85,7 @@ export function TradingChatRail() {
   )
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const dragRef = useRef<{ startX: number; startW: number } | null>(null)
 
   const openItems = useMemo(() => {
@@ -115,6 +116,12 @@ export function TradingChatRail() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
   }, [msgs, open])
+
+  useEffect(() => {
+    if (open) {
+      window.setTimeout(() => inputRef.current?.focus(), 80)
+    }
+  }, [open])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -178,7 +185,6 @@ export function TradingChatRail() {
       push('user', text)
       setBusy(true)
       try {
-        // 1) Autonomous panel routing
         const intent = resolvePanelIntent(text)
         if (intent.kinds.length) {
           for (const k of intent.kinds) ensurePanel(k)
@@ -189,7 +195,6 @@ export function TradingChatRail() {
           )
         }
 
-        // 2) Research on live market context
         const r =
           candles.length >= 8 ? analyzeCandles(candles, symbol, interval) : null
         const s =
@@ -207,7 +212,6 @@ export function TradingChatRail() {
           ) || intent.kinds.length === 0
 
         if (!wantsResearch && intent.kinds.length) {
-          // only panel open was requested
           return
         }
 
@@ -249,6 +253,7 @@ export function TradingChatRail() {
         push('sys', e instanceof Error ? e.message : 'errore agent')
       } finally {
         setBusy(false)
+        window.setTimeout(() => inputRef.current?.focus(), 40)
       }
     },
     [
@@ -304,7 +309,7 @@ export function TradingChatRail() {
 
   return (
     <aside
-      className="h-full shrink-0 flex flex-col border-r border-[#1e2329] bg-gradient-to-b from-[#0c1016] via-[#0b0e11] to-[#0a0c10] relative z-[40]"
+      className="h-full min-h-0 shrink-0 flex flex-col border-r border-[#1e2329] bg-gradient-to-b from-[#0c1016] via-[#0b0e11] to-[#0a0c10] relative z-[40] overflow-hidden"
       style={{ width }}
       data-tour="trading-chat-rail"
     >
@@ -314,7 +319,7 @@ export function TradingChatRail() {
         title="Ridimensiona"
       />
 
-      <header className="flex items-center gap-2.5 px-3 py-2.5 border-b border-[#1e2329]/80 shrink-0 bg-[#0b0e11]/80">
+      <header className="flex items-center gap-2.5 px-3 py-2.5 border-b border-[#1e2329]/80 shrink-0 bg-[#0b0e11]">
         <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 text-[10px] font-bold text-[#f0b90b]">
           NL
         </div>
@@ -364,7 +369,7 @@ export function TradingChatRail() {
         </div>
 
         {panelMenu === 'open' && (
-          <div className="max-h-32 overflow-y-auto px-2 pb-1.5 space-y-0.5">
+          <div className="max-h-28 overflow-y-auto px-2 pb-1.5 space-y-0.5">
             {openItems.map((item) => {
               const isChart = item.kind === 'chart'
               const active =
@@ -388,7 +393,7 @@ export function TradingChatRail() {
         )}
 
         {panelMenu === 'add' && (
-          <div className="max-h-36 overflow-y-auto px-2 pb-1.5 space-y-0.5">
+          <div className="max-h-28 overflow-y-auto px-2 pb-1.5 space-y-0.5">
             {catalog.map((c) => (
               <button
                 key={c.kind}
@@ -424,7 +429,11 @@ export function TradingChatRail() {
         ))}
       </div>
 
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5">
+      {/* Messages — takes remaining space only */}
+      <div
+        ref={scrollRef}
+        className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5"
+      >
         {msgs.map((m) => (
           <div
             key={m.id}
@@ -462,28 +471,37 @@ export function TradingChatRail() {
         )}
       </div>
 
-      <form
-        className="p-2.5 border-t border-[#1e2329]/80 flex gap-2 shrink-0 bg-[#0b0e11]/90"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void send(input)
-        }}
+      {/* Composer — sempre in fondo alla rail */}
+      <div
+        className="shrink-0 sticky bottom-0 z-20 border-t border-[#f0b90b]/25 bg-[#0b0e11] shadow-[0_-8px_24px_rgba(0,0,0,0.45)]"
+        data-tour="labs-composer"
       >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Chiedi ricerca o «apri order book»…"
-          className="flex-1 bg-[#0e1218] border border-[#2b3139] rounded-xl px-3 py-2.5 text-[12px] text-[#eaecef] outline-none focus:border-[#f0b90b]/45 placeholder:text-[#5e6673]"
-          disabled={busy}
-        />
-        <button
-          type="submit"
-          disabled={busy || !input.trim()}
-          className="px-3.5 py-2.5 rounded-xl bg-[#f0b90b] text-[#0b0e11] text-[12px] font-semibold disabled:opacity-40 hover:bg-[#fcd535]"
+        <form
+          className="p-3 flex gap-2 items-stretch"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void send(input)
+          }}
         >
-          Run
-        </button>
-      </form>
+          <input
+            ref={inputRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Scrivi qui…"
+            aria-label="Messaggio Labs Agent"
+            className="flex-1 min-w-0 h-11 bg-[#12161c] border border-[#2b3139] rounded-xl px-3 text-[13px] text-[#eaecef] outline-none focus:border-[#f0b90b] placeholder:text-[#5e6673]"
+            disabled={busy}
+            autoComplete="off"
+          />
+          <button
+            type="submit"
+            disabled={busy || !input.trim()}
+            className="h-11 px-4 rounded-xl bg-[#f0b90b] text-[#0b0e11] text-[13px] font-semibold disabled:opacity-40 hover:bg-[#fcd535] shrink-0"
+          >
+            Run
+          </button>
+        </form>
+      </div>
     </aside>
   )
 }
