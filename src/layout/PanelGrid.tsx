@@ -197,7 +197,11 @@ export function PanelGrid({ width }: { width?: number }) {
         resizeHandles={['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']}
       >
         {panels.map((p) => (
-          <div key={p.id} className="nacs-widget-shell overflow-visible">
+          <div
+            key={p.id}
+            data-panel-id={p.id}
+            className="nacs-widget-shell overflow-visible"
+          >
             <ChartPanel config={p} />
           </div>
         ))}
