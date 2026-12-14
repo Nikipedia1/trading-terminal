@@ -1,5 +1,6 @@
 /**
- * Left trading chat — drawer + panel picker for desk widgets already on the terminal.
+ * NACS Labs Agent — left rail.
+ * Research on live context + autonomous panel open (no suggestion chips).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -19,38 +20,31 @@ import {
   loadAiSettings,
   type AiApiSettings,
 } from '@/analysis/aiDesk/aiApi'
+import { resolvePanelIntent } from '@/analysis/aiDesk/panelIntent'
 import type { WidgetKind } from '@/types'
 
 interface Msg {
   id: number
-  role: 'user' | 'ai' | 'sys'
+  role: 'user' | 'ai' | 'sys' | 'agent'
   text: string
 }
 
 let seq = 0
 
-const QUICK = [
-  'Bias',
-  'Supporti/resistenze',
-  'Order block',
-  'FVG',
-  'Long o short?',
-  'Rischio',
-  'Scalp setup',
-  'Analizza',
-]
-
 function focusDeskPanel(id: string) {
   const el =
     document.querySelector(`[data-panel-id="${id}"]`) ||
-    document.getElementById(id) ||
-    document.querySelector(`[data-grid-id="${id}"]`)
+    document.getElementById(id)
   if (el && 'scrollIntoView' in el) {
-    ;(el as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
-    ;(el as HTMLElement).classList.add('ring-1', 'ring-[#f0b90b]/60')
+    ;(el as HTMLElement).scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+      inline: 'nearest',
+    })
+    ;(el as HTMLElement).classList.add('ring-1', 'ring-[#f0b90b]/70')
     window.setTimeout(() => {
-      ;(el as HTMLElement).classList.remove('ring-1', 'ring-[#f0b90b]/60')
-    }, 1200)
+      ;(el as HTMLElement).classList.remove('ring-1', 'ring-[#f0b90b]/70')
+    }, 1400)
   }
 }
 
@@ -77,13 +71,13 @@ export function TradingChatRail() {
   const [mode, setMode] = useState<AiMode>('smc')
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const [panelMenu, setPanelMenu] = useState<'open' | 'add' | null>('open')
+  const [panelMenu, setPanelMenu] = useState<'open' | 'add' | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>(() => [
     {
       id: ++seq,
-      role: 'sys',
-      text: 'Trading Chat · scegli un pannello del desk o aprine uno dal catalogo. Poi chiedi bias, livelli, FVG…',
+      role: 'agent',
+      text: 'NACS Labs Agent online. Posso analizzare il mercato, aprire i pannelli del desk e rispondere sul contesto live. Scrivi pure in linguaggio naturale.',
     },
   ])
   const [api] = useState<AiApiSettings>(() =>
@@ -137,36 +131,43 @@ export function TradingChatRail() {
     setMsgs((m) => [...m, { id: ++seq, role, text }])
   }, [])
 
-  const selectOpenPanel = useCallback(
-    (id: string, label: string, isChart: boolean) => {
-      setSelectedId(id)
-      if (isChart) setPrimaryPanel(id)
-      focusDeskPanel(id)
-      push('sys', `Pannello selezionato: ${label}`)
-    },
-    [setPrimaryPanel, push]
-  )
-
-  const openCatalogPanel = useCallback(
-    (kind: WidgetKind, title: string) => {
-      const existing = widgets.find((w) => w.kind === kind)
+  const ensurePanel = useCallback(
+    (kind: WidgetKind) => {
+      const existing = useLayoutStore.getState().widgets.find((w) => w.kind === kind)
       if (existing) {
         setSelectedId(existing.id)
         focusDeskPanel(existing.id)
-        push('sys', `Già sul desk: ${title}`)
-        return
+        return existing.id
       }
       addWidget(kind)
-      push('sys', `Aperto sul desk: ${title}`)
       window.setTimeout(() => {
         const just = useLayoutStore.getState().widgets.find((w) => w.kind === kind)
         if (just) {
           setSelectedId(just.id)
           focusDeskPanel(just.id)
         }
-      }, 80)
+      }, 60)
+      return null
     },
-    [widgets, addWidget, push]
+    [addWidget]
+  )
+
+  const selectOpenPanel = useCallback(
+    (id: string, label: string, isChart: boolean) => {
+      setSelectedId(id)
+      if (isChart) setPrimaryPanel(id)
+      focusDeskPanel(id)
+      push('agent', `Focus → ${label}`)
+    },
+    [setPrimaryPanel, push]
+  )
+
+  const openCatalogPanel = useCallback(
+    (kind: WidgetKind, title: string) => {
+      ensurePanel(kind)
+      push('agent', `Pannello → ${title}`)
+    },
+    [ensurePanel, push]
   )
 
   const send = useCallback(
@@ -177,6 +178,18 @@ export function TradingChatRail() {
       push('user', text)
       setBusy(true)
       try {
+        // 1) Autonomous panel routing
+        const intent = resolvePanelIntent(text)
+        if (intent.kinds.length) {
+          for (const k of intent.kinds) ensurePanel(k)
+          push(
+            'agent',
+            intent.note ||
+              `Apro ${intent.kinds.map((k) => WIDGET_META[k]?.title || k).join(', ')}`
+          )
+        }
+
+        // 2) Research on live market context
         const r =
           candles.length >= 8 ? analyzeCandles(candles, symbol, interval) : null
         const s =
@@ -188,14 +201,25 @@ export function TradingChatRail() {
             ? analyzeLiquidity(candles, orderBook, trades, ticker)
             : null
 
-        if (text.toLowerCase() === 'analizza' && r && s && l) {
+        const wantsResearch =
+          /\b(analizza|bias|support|resist|fvg|ob\b|risk|rischio|long|short|setup|scalp|swing|ricerca|research|perch|why|come)\b/i.test(
+            text
+          ) || intent.kinds.length === 0
+
+        if (!wantsResearch && intent.kinds.length) {
+          // only panel open was requested
+          return
+        }
+
+        if (text.toLowerCase().includes('analizza') && r && s && l) {
           push(
             'ai',
             [
-              `**${r.symbol}** ${r.interval} · bias **${r.bias}**`,
+              `**Research · ${r.symbol}** ${r.interval}`,
+              `Bias **${r.bias}**`,
               ...r.summary,
               '',
-              '— SMC —',
+              '— Structure / SMC —',
               ...s.summary,
               '',
               '— Liquidity —',
@@ -222,12 +246,24 @@ export function TradingChatRail() {
         const { text: reply } = answerMessage(text, r, mode, s, l)
         push('ai', reply)
       } catch (e) {
-        push('sys', e instanceof Error ? e.message : 'errore chat')
+        push('sys', e instanceof Error ? e.message : 'errore agent')
       } finally {
         setBusy(false)
       }
     },
-    [busy, candles, symbol, interval, orderBook, trades, ticker, mode, api, push]
+    [
+      busy,
+      candles,
+      symbol,
+      interval,
+      orderBook,
+      trades,
+      ticker,
+      mode,
+      api,
+      push,
+      ensurePanel,
+    ]
   )
 
   const onResizeStart = (e: React.MouseEvent) => {
@@ -252,15 +288,15 @@ export function TradingChatRail() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed left-0 top-1/2 -translate-y-1/2 z-[80] flex flex-col items-center gap-1 rounded-r-lg border border-l-0 border-[#2b3139] bg-[#0b0e11]/95 px-1.5 py-3 text-[#eaecef] shadow-lg hover:bg-[#1e2329] hover:text-[#f0b90b]"
-        title="Apri Trading Chat (Ctrl+Shift+L)"
+        className="fixed left-0 top-1/2 -translate-y-1/2 z-[80] flex flex-col items-center gap-1 rounded-r-xl border border-l-0 border-[#f0b90b]/35 bg-[#0b0e11]/95 px-1.5 py-4 text-[#eaecef] shadow-[0_0_24px_rgba(240,185,11,0.12)] hover:bg-[#12161c] hover:text-[#f0b90b]"
+        title="NACS Labs Agent (Ctrl+Shift+L)"
       >
-        <span className="text-[14px]">💬</span>
+        <span className="text-[11px] font-bold tracking-tight text-[#f0b90b]">LABS</span>
         <span
-          className="text-[9px] tracking-widest text-[#848e9c]"
+          className="text-[9px] tracking-[0.2em] text-[#848e9c]"
           style={{ writingMode: 'vertical-rl' }}
         >
-          CHAT
+          AGENT
         </span>
       </button>
     )
@@ -268,24 +304,32 @@ export function TradingChatRail() {
 
   return (
     <aside
-      className="h-full shrink-0 flex flex-col border-r border-[#2b3139] bg-[#0b0e11] relative z-[40]"
+      className="h-full shrink-0 flex flex-col border-r border-[#1e2329] bg-gradient-to-b from-[#0c1016] via-[#0b0e11] to-[#0a0c10] relative z-[40]"
       style={{ width }}
       data-tour="trading-chat-rail"
     >
       <div
         onMouseDown={onResizeStart}
         className="absolute right-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-[#f0b90b]/40 z-10"
-        title="Trascina per ridimensionare"
+        title="Ridimensiona"
       />
 
-      <header className="flex items-center gap-2 px-3 py-2 border-b border-[#1e2329] shrink-0">
-        <span className="text-[12px] font-semibold text-[#eaecef]">Trading Chat</span>
-        <span className="text-[10px] text-[#5e6673] truncate">
-          {symbol} · {interval}
-        </span>
+      <header className="flex items-center gap-2.5 px-3 py-2.5 border-b border-[#1e2329]/80 shrink-0 bg-[#0b0e11]/80">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 text-[10px] font-bold text-[#f0b90b]">
+          NL
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[12px] font-semibold tracking-tight text-[#eaecef]">
+            NACS Labs <span className="text-[#f0b90b]">Agent</span>
+          </div>
+          <div className="text-[10px] text-[#5e6673] truncate font-mono">
+            {symbol} · {interval}
+            {busy ? ' · thinking' : ' · ready'}
+          </div>
+        </div>
         <button
           type="button"
-          className="ml-auto text-[11px] px-2 py-0.5 rounded border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef] hover:border-[#f0b90b]/40"
+          className="text-[11px] px-2 py-0.5 rounded-md border border-[#2b3139] text-[#848e9c] hover:text-[#eaecef] hover:border-[#f0b90b]/40"
           onClick={() => setOpen(false)}
           title="Chiudi (Ctrl+Shift+L)"
         >
@@ -293,94 +337,85 @@ export function TradingChatRail() {
         </button>
       </header>
 
-      {/* Panel picker */}
-      <div className="border-b border-[#1e2329] shrink-0">
-        <div className="flex gap-1 px-2 pt-1.5">
+      <div className="border-b border-[#1e2329]/80 shrink-0">
+        <div className="flex gap-1 px-2 pt-1.5 pb-1">
           <button
             type="button"
             onClick={() => setPanelMenu((v) => (v === 'open' ? null : 'open'))}
-            className={`text-[10px] px-2 py-0.5 rounded border ${
+            className={`text-[10px] px-2 py-0.5 rounded-md border ${
               panelMenu === 'open'
                 ? 'border-[#f0b90b]/50 text-[#f0b90b] bg-[#f0b90b]/10'
-                : 'border-[#2b3139] text-[#848e9c]'
+                : 'border-[#2b3139]/80 text-[#848e9c]'
             }`}
           >
-            Sul desk ({openItems.length})
+            Desk · {openItems.length}
           </button>
           <button
             type="button"
             onClick={() => setPanelMenu((v) => (v === 'add' ? null : 'add'))}
-            className={`text-[10px] px-2 py-0.5 rounded border ${
+            className={`text-[10px] px-2 py-0.5 rounded-md border ${
               panelMenu === 'add'
                 ? 'border-[#f0b90b]/50 text-[#f0b90b] bg-[#f0b90b]/10'
-                : 'border-[#2b3139] text-[#848e9c]'
+                : 'border-[#2b3139]/80 text-[#848e9c]'
             }`}
           >
-            Apri pannello
+            Catalogo
           </button>
         </div>
 
         {panelMenu === 'open' && (
-          <div className="max-h-36 overflow-y-auto px-2 py-1.5 space-y-0.5">
-            {openItems.length === 0 ? (
-              <p className="text-[10px] text-[#5e6673] px-1 py-2">Nessun pannello sul desk.</p>
-            ) : (
-              openItems.map((item) => {
-                const isChart = item.kind === 'chart'
-                const active =
-                  selectedId === item.id || (isChart && primaryPanelId === item.id)
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => selectOpenPanel(item.id, item.label, isChart)}
-                    className={`w-full text-left text-[11px] px-2 py-1 rounded-lg border truncate ${
-                      active
-                        ? 'border-[#f0b90b]/50 bg-[#1a1508] text-[#f0b90b]'
-                        : 'border-transparent text-[#c8d0dc] hover:bg-[#12161c] hover:border-[#2b3139]'
-                    }`}
-                    title={item.label}
-                  >
-                    <span className="text-[#5e6673] mr-1">{isChart ? '📈' : '▦'}</span>
-                    {item.label}
-                  </button>
-                )
-              })
-            )}
+          <div className="max-h-32 overflow-y-auto px-2 pb-1.5 space-y-0.5">
+            {openItems.map((item) => {
+              const isChart = item.kind === 'chart'
+              const active =
+                selectedId === item.id || (isChart && primaryPanelId === item.id)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => selectOpenPanel(item.id, item.label, isChart)}
+                  className={`w-full text-left text-[11px] px-2 py-1 rounded-md border truncate ${
+                    active
+                      ? 'border-[#f0b90b]/45 bg-[#1a1508] text-[#f0b90b]'
+                      : 'border-transparent text-[#c8d0dc] hover:bg-[#12161c]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
           </div>
         )}
 
         {panelMenu === 'add' && (
-          <div className="max-h-40 overflow-y-auto px-2 py-1.5 space-y-0.5">
+          <div className="max-h-36 overflow-y-auto px-2 pb-1.5 space-y-0.5">
             {catalog.map((c) => (
               <button
                 key={c.kind}
                 type="button"
                 onClick={() => openCatalogPanel(c.kind, c.title)}
-                className="w-full text-left text-[11px] px-2 py-1 rounded-lg border border-transparent text-[#c8d0dc] hover:bg-[#12161c] hover:border-[#2b3139] flex items-center gap-2"
+                className="w-full text-left text-[11px] px-2 py-1 rounded-md text-[#c8d0dc] hover:bg-[#12161c] flex items-center gap-2"
               >
                 <span className="truncate flex-1">{c.title}</span>
-                {c.alreadyOpen ? (
-                  <span className="text-[9px] text-[#0ecb81] shrink-0">aperto</span>
-                ) : (
-                  <span className="text-[9px] text-[#5e6673] shrink-0">+</span>
-                )}
+                <span className="text-[9px] text-[#5e6673]">
+                  {c.alreadyOpen ? 'open' : '+'}
+                </span>
               </button>
             ))}
           </div>
         )}
       </div>
 
-      <div className="flex gap-1 px-2 py-1.5 border-b border-[#1e2329] overflow-x-auto shrink-0">
+      <div className="flex gap-1 px-2 py-1.5 border-b border-[#1e2329]/80 overflow-x-auto shrink-0">
         {AI_MODES.map((m) => (
           <button
             key={m.id}
             type="button"
             title={m.hint}
             onClick={() => setMode(m.id)}
-            className={`text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap border ${
+            className={`text-[10px] px-1.5 py-0.5 rounded-md whitespace-nowrap border ${
               mode === m.id
-                ? 'border-[#f0b90b]/50 text-[#f0b90b] bg-[#f0b90b]/10'
+                ? 'border-[#f0b90b]/45 text-[#f0b90b] bg-[#f0b90b]/10'
                 : 'border-transparent text-[#5e6673] hover:text-[#eaecef]'
             }`}
           >
@@ -389,18 +424,25 @@ export function TradingChatRail() {
         ))}
       </div>
 
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-3">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5">
         {msgs.map((m) => (
           <div
             key={m.id}
-            className={`text-[12px] leading-relaxed max-w-[95%] ${
+            className={`text-[12px] leading-relaxed max-w-[96%] ${
               m.role === 'user'
-                ? 'ml-auto bg-[#1e2329] text-[#eaecef] rounded-2xl rounded-br-md px-3 py-2'
+                ? 'ml-auto bg-[#1a1f27] text-[#eaecef] rounded-2xl rounded-br-md px-3 py-2 border border-[#2b3139]/60'
                 : m.role === 'sys'
                   ? 'text-[#5e6673] text-[11px]'
-                  : 'mr-auto bg-[#12161c] border border-[#1e2329] text-[#cfd5df] rounded-2xl rounded-bl-md px-3 py-2 whitespace-pre-wrap'
+                  : m.role === 'agent'
+                    ? 'mr-auto text-[11px] text-[#f0b90b]/90 border border-[#f0b90b]/20 bg-[#f0b90b]/[0.06] rounded-xl px-2.5 py-1.5'
+                    : 'mr-auto bg-[#0e1218] border border-[#1e2329] text-[#cfd5df] rounded-2xl rounded-bl-md px-3 py-2 whitespace-pre-wrap'
             }`}
           >
+            {m.role === 'ai' && (
+              <div className="text-[9px] uppercase tracking-[0.14em] text-[#f0b90b]/80 mb-1">
+                Research
+              </div>
+            )}
             {m.text.split('**').map((chunk, i) =>
               i % 2 === 1 ? (
                 <strong key={i} className="text-[#eaecef]">
@@ -412,25 +454,16 @@ export function TradingChatRail() {
             )}
           </div>
         ))}
-        {busy && <div className="text-[11px] text-[#5e6673]">Analizzo…</div>}
-      </div>
-
-      <div className="px-2 pb-1 flex flex-wrap gap-1 shrink-0">
-        {QUICK.map((q) => (
-          <button
-            key={q}
-            type="button"
-            disabled={busy}
-            onClick={() => void send(q)}
-            className="text-[10px] px-2 py-0.5 rounded-full border border-[#2b3139] text-[#848e9c] hover:border-[#f0b90b]/40 hover:text-[#f0b90b] disabled:opacity-40"
-          >
-            {q}
-          </button>
-        ))}
+        {busy && (
+          <div className="text-[11px] text-[#848e9c] flex items-center gap-2">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#f0b90b] animate-pulse" />
+            Labs Agent · elaboro…
+          </div>
+        )}
       </div>
 
       <form
-        className="p-2 border-t border-[#1e2329] flex gap-2 shrink-0"
+        className="p-2.5 border-t border-[#1e2329]/80 flex gap-2 shrink-0 bg-[#0b0e11]/90"
         onSubmit={(e) => {
           e.preventDefault()
           void send(input)
@@ -439,16 +472,16 @@ export function TradingChatRail() {
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Chiedi sul mercato…"
-          className="flex-1 bg-[#12161c] border border-[#2b3139] rounded-xl px-3 py-2 text-[12px] text-[#eaecef] outline-none focus:border-[#f0b90b]/40"
+          placeholder="Chiedi ricerca o «apri order book»…"
+          className="flex-1 bg-[#0e1218] border border-[#2b3139] rounded-xl px-3 py-2.5 text-[12px] text-[#eaecef] outline-none focus:border-[#f0b90b]/45 placeholder:text-[#5e6673]"
           disabled={busy}
         />
         <button
           type="submit"
           disabled={busy || !input.trim()}
-          className="px-3 py-2 rounded-xl bg-[#f0b90b] text-[#0b0e11] text-[12px] font-semibold disabled:opacity-40"
+          className="px-3.5 py-2.5 rounded-xl bg-[#f0b90b] text-[#0b0e11] text-[12px] font-semibold disabled:opacity-40 hover:bg-[#fcd535]"
         >
-          Invia
+          Run
         </button>
       </form>
     </aside>
@@ -462,14 +495,14 @@ export function TradingChatToggleButton() {
     <button
       type="button"
       onClick={toggle}
-      className={`text-xxs px-2 py-0.5 rounded border font-medium ${
+      className={`text-xxs px-2 py-0.5 rounded border font-semibold tracking-wide ${
         open
           ? 'border-[#f0b90b]/50 text-[#f0b90b] bg-[#f0b90b]/10'
           : 'border-terminal-border text-terminal-muted'
       }`}
-      title="Trading Chat (Ctrl+Shift+L)"
+      title="NACS Labs Agent (Ctrl+Shift+L)"
     >
-      Chat
+      Labs
     </button>
   )
 }
