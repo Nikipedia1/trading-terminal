@@ -3,11 +3,11 @@ import { LiveTvPanel } from './LiveTvPanel'
 
 registerPanelType({
   kind: 'livetv',
-  title: 'Live TV',
-  minW: 3,
-  minH: 6,
-  defaultW: 5,
-  defaultH: 12,
+  title: 'Terminale TV',
+  minW: 4,
+  minH: 8,
+  defaultW: 6,
+  defaultH: 14,
   component: LiveTvPanel,
 })
 
