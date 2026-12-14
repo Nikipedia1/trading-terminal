@@ -28,6 +28,7 @@ import { useMobileLayout } from '@/layout/useMobileLayout'
 import { BrandLogo, SplashLoader, BootSequence, BRAND } from '@/brand'
 import { usePlanStore } from '@/billing/planStore'
 import { DeskAddControls } from '@/ui/DeskAddControls'
+import { TradingChatRail, TradingChatToggleButton } from '@/ui/TradingChatRail'
 import { LandingPage } from '@/landing/LandingPage'
 import { CredentialsGate } from '@/landing/CredentialsGate'
 
@@ -53,47 +54,42 @@ function normalizeSymbol(raw: string): string {
 
 function Controls() {
   const marketSymbol = useMarketStore((s) => s.symbol)
-  const marketInterval = useMarketStore((s) => s.interval)
+  const interval = useMarketStore((s) => s.interval)
   const setSymbol = useMarketStore((s) => s.setSymbol)
-  const setIntervalStore = useMarketStore((s) => s.setInterval)
+  const setInterval = useMarketStore((s) => s.setInterval)
   const loadHistorical = useMarketStore((s) => s.loadHistorical)
   const startLive = useMarketStore((s) => s.startLive)
-  const stopLive = useMarketStore((s) => s.stopLive)
-  const status = useMarketStore((s) => s.status)
-  const primaryPanelId = useLayoutStore((s) => s.primaryPanelId)
-  const panels = useLayoutStore((s) => s.panels)
-  const updatePanel = useLayoutStore((s) => s.updateChartPanel)
-  const primary = panels.find((p) => p.id === primaryPanelId) ?? panels[0]
-  const symbol = primary?.symbol ?? marketSymbol
-  const interval = primary?.interval ?? marketInterval
-  const [symbolDraft, setSymbolDraft] = useState(symbol)
+  const [draft, setDraft] = useState(marketSymbol)
+
   useEffect(() => {
-    setSymbolDraft(symbol)
-  }, [symbol])
+    setDraft(marketSymbol)
+  }, [marketSymbol])
+
   const applySymbol = (raw: string) => {
-    const v = normalizeSymbol(raw)
-    if (!v || v === symbol) {
-      setSymbolDraft(symbol)
-      return
+    const next = normalizeSymbol(raw)
+    if (!next) return
+    setDraft(next)
+    if (next !== marketSymbol) {
+      setSymbol(next)
+      void loadHistorical().then(() => startLive())
     }
-    setSymbol(v)
-    updatePanel(primaryPanelId, { symbol: v })
   }
-  const applyInterval = (v: Interval) => {
-    if (v === interval) return
-    setIntervalStore(v)
-    updatePanel(primaryPanelId, { interval: v })
+
+  const applyInterval = (i: Interval) => {
+    setInterval(i)
+    void loadHistorical().then(() => startLive())
   }
+
   return (
-    <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-terminal-border bg-terminal-panel/95 density-compact">
-      <SymbolBadge symbol={symbolDraft || symbol} size="sm" className="shrink-0" />
+    <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-terminal-border bg-terminal-panel/80">
+      <SymbolBadge symbol={marketSymbol} />
+      <StatusBadge />
       <input
-        className="bg-terminal-bg border border-[#f0b90b]/40 rounded px-2 py-1 text-sm w-32 font-mono-nums font-semibold text-[#eaecef]"
-        value={symbolDraft}
+        className="bg-terminal-bg border border-terminal-border rounded px-2 py-1 text-sm w-[140px]"
+        value={draft}
         list="top-symbol-presets"
-        placeholder="BTCUSDT"
-        onChange={(e) => setSymbolDraft(normalizeSymbol(e.target.value))}
-        onBlur={() => applySymbol(symbolDraft)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => applySymbol(draft)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
@@ -117,45 +113,32 @@ function Controls() {
         ))}
       </select>
       <button
-        onClick={() => loadHistorical()}
-        className="px-3 py-1 bg-terminal-blue/20 text-terminal-blue rounded text-sm"
+        onClick={() => loadHistorical().then(() => startLive())}
+        className="text-xxs px-2 py-1 rounded border border-terminal-border text-terminal-muted hover:text-terminal-text"
+        type="button"
       >
-        Carica storico
+        Reload
       </button>
-      {status === 'connected' || status === 'connecting' || status === 'reconnecting' ? (
-        <button
-          onClick={stopLive}
-          className="px-3 py-1 bg-terminal-red/20 text-terminal-red rounded text-sm"
-        >
-          Stop live
-        </button>
-      ) : (
-        <button
-          onClick={startLive}
-          className="px-3 py-1 bg-terminal-green/20 text-terminal-green rounded text-sm"
-        >
-          Avvia live
-        </button>
-      )}
-      <StatusBadge />
     </div>
   )
 }
 
 function ChartArea() {
-  const ref = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ width: 800, height: 600 })
   useEffect(() => {
-    if (!ref.current) return
+    const el = containerRef.current
+    if (!el) return
     const ro = new ResizeObserver((entries) => {
-      const { width, height } = entries[0].contentRect
-      setSize({ width, height })
+      const cr = entries[0]?.contentRect
+      if (!cr) return
+      setSize({ width: Math.max(1, cr.width), height: Math.max(1, cr.height) })
     })
-    ro.observe(ref.current)
+    ro.observe(el)
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={ref} className="flex-1 min-h-0 min-w-0 relative overflow-auto">
+    <div ref={containerRef} className="flex-1 min-h-0 w-full">
       <PanelGrid width={size.width} />
     </div>
   )
@@ -209,6 +192,7 @@ function TerminalApp() {
           >
             ?
           </button>
+          <TradingChatToggleButton />
           <DeskAddControls />
           <ArchiveMenu />
           <WorkspaceMenu />
@@ -219,15 +203,20 @@ function TerminalApp() {
         </div>
       </header>
       <MobileBanner />
-      <Controls />
-      <div className="density-chrome" data-tour="execution-bar">
-        <ExecutionBar />
-      </div>
-      <div
-        className="flex-1 bg-transparent overflow-auto min-h-0 flex flex-col"
-        data-tour="chart-area"
-      >
-        <ChartArea />
+      <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
+        <TradingChatRail />
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <Controls />
+          <div className="density-chrome" data-tour="execution-bar">
+            <ExecutionBar />
+          </div>
+          <div
+            className="flex-1 bg-transparent overflow-auto min-h-0 flex flex-col"
+            data-tour="chart-area"
+          >
+            <ChartArea />
+          </div>
+        </div>
       </div>
       <FeedHealthHud />
       <HotkeyHelpOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
@@ -287,9 +276,8 @@ function AuthControls() {
       <div className="relative">
         <button
           type="button"
-          className="text-[11px] px-2.5 py-1 rounded border border-[#2b3139] bg-[#12161c] text-[#eaecef] hover:border-[#f0b90b]/50 max-w-[140px] truncate"
+          className="text-[11px] px-2.5 py-1 rounded border border-terminal-border text-terminal-muted hover:text-terminal-text"
           onClick={() => setOpen((v) => !v)}
-          title={user.email}
         >
           {user.email.split('@')[0]}
         </button>
