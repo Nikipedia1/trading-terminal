@@ -1,5 +1,6 @@
 /**
  * Terminale TV — multi-tile + ricerca automatica YouTube.
+ * Embeds use youtube-nocookie; blank live_stream → Apri ↗ external.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -64,28 +65,67 @@ const BUILTIN: LiveTvChannel[] = [
 
 type SearchHit = { vid: string; n: string; by: string; live: boolean }
 
-function buildEmbedSrc(ch: LiveTvChannel, muted: boolean): string | null {
-  const o = `autoplay=1&mute=${muted ? 1 : 0}&playsinline=1&rel=0`
-  if (ch.twitch) {
-    const parent =
-      typeof window !== 'undefined' ? window.location.hostname : 'localhost'
-    return `https://player.twitch.tv/?channel=${encodeURIComponent(ch.twitch)}&parent=${parent}&muted=${muted}`
-  }
-  if (ch.videoId?.trim()) {
-    return `https://www.youtube.com/embed/${encodeURIComponent(ch.videoId.trim())}?${o}`
-  }
-  if (ch.channelId?.trim()) {
-    return `https://www.youtube.com/embed/live_stream?channel=${encodeURIComponent(ch.channelId.trim())}&${o}`
-  }
-  return null
-}
-
 function ytSearchUrl(q: string, live: boolean) {
   return (
     'https://www.youtube.com/results?search_query=' +
     encodeURIComponent(q) +
     (live ? '&sp=EgJAAQ%253D%253D' : '')
   )
+}
+
+function openExternal(ch: LiveTvChannel) {
+  if (ch.ext) {
+    window.open(ch.ext, '_blank', 'noopener')
+    return
+  }
+  if (ch.twitch) {
+    window.open(`https://www.twitch.tv/${encodeURIComponent(ch.twitch)}`, '_blank', 'noopener')
+    return
+  }
+  if (ch.videoId?.trim()) {
+    window.open(
+      `https://www.youtube.com/watch?v=${encodeURIComponent(ch.videoId.trim())}`,
+      '_blank',
+      'noopener'
+    )
+    return
+  }
+  if (ch.channelId?.trim()) {
+    window.open(
+      `https://www.youtube.com/channel/${encodeURIComponent(ch.channelId.trim())}/live`,
+      '_blank',
+      'noopener'
+    )
+    return
+  }
+  if (ch.find) {
+    window.open(ytSearchUrl(ch.find, true), '_blank', 'noopener')
+  }
+}
+
+function buildEmbedSrc(ch: LiveTvChannel, muted: boolean): string | null {
+  const base = 'https://www.youtube-nocookie.com/embed'
+  const o = new URLSearchParams({
+    autoplay: '1',
+    mute: muted ? '1' : '0',
+    playsinline: '1',
+    rel: '0',
+    modestbranding: '1',
+    controls: '1',
+  })
+  if (ch.twitch) {
+    const parent =
+      typeof window !== 'undefined' ? window.location.hostname : 'localhost'
+    return `https://player.twitch.tv/?channel=${encodeURIComponent(ch.twitch)}&parent=${encodeURIComponent(parent)}&muted=${muted ? 'true' : 'false'}`
+  }
+  if (ch.videoId?.trim()) {
+    return `${base}/${encodeURIComponent(ch.videoId.trim())}?${o}`
+  }
+  if (ch.channelId?.trim()) {
+    o.set('channel', ch.channelId.trim())
+    return `${base}/live_stream?${o}`
+  }
+  return null
 }
 
 function readLs<T>(k: string, d: T): T {
@@ -106,7 +146,6 @@ function writeLs(k: string, v: unknown) {
   }
 }
 
-/** YouTube quota day key (PST-ish calendar day). */
 function quotaState(): { d: string; n: number } {
   const d = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Los_Angeles',
@@ -410,30 +449,12 @@ export function LiveTvPanel() {
     }
   }, [])
 
-  // Interval tick for autonomous search
   useEffect(() => {
     if (!hunting) return
     void runHunt()
     const id = window.setInterval(() => void runHunt(), 5000)
     return () => window.clearInterval(id)
   }, [hunting, runHunt])
-
-  // Symbol from Labs / market optional: listen postMessage
-  useEffect(() => {
-    const onMsg = (e: MessageEvent) => {
-      const d = e.data as { symbol?: string; cmd?: string } | null
-      if (!d || typeof d !== 'object') return
-      if (typeof d.symbol === 'string' && d.symbol.trim()) {
-        setSymbolBias(d.symbol.trim().slice(0, 40))
-        nextAtRef.current = 0
-        void runHunt()
-      }
-      if (typeof d.cmd === 'string') void runCommand(d.cmd)
-    }
-    window.addEventListener('message', onMsg)
-    return () => window.removeEventListener('message', onMsg)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runHunt])
 
   const runCommand = useCallback(
     async (text: string) => {
@@ -466,6 +487,21 @@ export function LiveTvPanel() {
     },
     [channels, play, runHunt]
   )
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as { symbol?: string; cmd?: string } | null
+      if (!d || typeof d !== 'object') return
+      if (typeof d.symbol === 'string' && d.symbol.trim()) {
+        setSymbolBias(d.symbol.trim().slice(0, 40))
+        nextAtRef.current = 0
+        void runHunt()
+      }
+      if (typeof d.cmd === 'string') void runCommand(d.cmd)
+    }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+  }, [runHunt, runCommand])
 
   const searchApi = useCallback(async () => {
     const query = q.trim()
@@ -564,7 +600,6 @@ export function LiveTvPanel() {
               ? 'border-[#0ecb81]/60 text-[#0ecb81] bg-[#0ecb81]/10'
               : 'border-[#222b36] text-[#7d8b9c]'
           }`}
-          title="Ricerca automatica YouTube"
         >
           Auto {hunting ? 'ON' : 'OFF'}
         </button>
@@ -624,21 +659,40 @@ export function LiveTvPanel() {
                     </button>
                   )}
                 </div>
-                <div className="flex-1 min-h-0 relative">
+                <div className="flex-1 min-h-0 relative bg-black">
                   {src ? (
-                    <iframe
-                      key={`${i}-${ch?.id}-${muted}`}
-                      title={ch?.name ?? `t${i}`}
-                      src={src}
-                      className="absolute inset-0 w-full h-full border-0"
-                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                      allowFullScreen
-                      referrerPolicy="strict-origin-when-cross-origin"
-                    />
+                    <>
+                      <iframe
+                        key={`${i}-${ch?.id}-${muted}`}
+                        title={ch?.name ?? `t${i}`}
+                        src={src}
+                        className="absolute inset-0 w-full h-full border-0 bg-black"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                        allowFullScreen
+                        referrerPolicy="strict-origin-when-cross-origin"
+                      />
+                      {ch && (
+                        <button
+                          type="button"
+                          className="absolute bottom-1 right-1 z-10 text-[9px] px-1.5 py-0.5 rounded bg-black/80 border border-[#333] text-[#ffb000]"
+                          title="Se lo schermo è grigio, apri sul sito"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            openExternal(ch)
+                          }}
+                        >
+                          Apri ↗
+                        </button>
+                      )}
+                    </>
                   ) : (
-                    <div className="absolute inset-0 flex items-center justify-center text-[#7d8b9c] text-[10px]">
+                    <button
+                      type="button"
+                      className="absolute inset-0 flex items-center justify-center text-[#7d8b9c] text-[10px]"
+                      onClick={() => setSel(i)}
+                    >
                       Vuoto
-                    </div>
+                    </button>
                   )}
                 </div>
               </div>
@@ -648,9 +702,9 @@ export function LiveTvPanel() {
 
         <aside className="w-[168px] shrink-0 overflow-y-auto border-l border-[#222b36] bg-[#11161d] p-1.5 flex flex-col gap-1.5">
           <div className="text-[9px] uppercase tracking-wider text-[#7d8b9c]">Ricerca auto</div>
-          <p className="text-[9px] text-[#7d8b9c] leading-snug">
-            Quota oggi: {quota.n}/80 · ogni {everyMin} min
-            {symbolBias ? ` · bias ${symbolBias}` : ''}
+          <p className="text-[9px] text-[#7d8b9c]">
+            Quota {quota.n}/80 · ogni {everyMin} min
+            {symbolBias ? ` · ${symbolBias}` : ''}
           </p>
           <label className="text-[9px] text-[#7d8b9c]">
             Intervallo (min)
@@ -665,20 +719,14 @@ export function LiveTvPanel() {
               className="w-full mt-0.5 bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px]"
             />
           </label>
-          <label className="text-[9px] text-[#7d8b9c]">
-            Argomenti (1 per riga)
-            <textarea
-              value={topicsText}
-              onChange={(e) => setTopicsText(e.target.value)}
-              rows={5}
-              className="w-full mt-0.5 bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px] font-mono"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={saveTopics}
-            className="border border-[#222b36] rounded py-0.5 hover:border-[#ffb000]"
-          >
+          <textarea
+            value={topicsText}
+            onChange={(e) => setTopicsText(e.target.value)}
+            rows={4}
+            className="w-full bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px] font-mono"
+            placeholder="topic per riga"
+          />
+          <button type="button" onClick={saveTopics} className="border border-[#222b36] rounded py-0.5">
             Salva topics
           </button>
           <button
@@ -687,7 +735,7 @@ export function LiveTvPanel() {
               nextAtRef.current = 0
               void runHunt()
             }}
-            className="border border-[#222b36] rounded py-0.5 hover:border-[#0ecb81] text-[#0ecb81]"
+            className="border border-[#222b36] rounded py-0.5 text-[#0ecb81]"
           >
             Esegui ora
           </button>
@@ -699,15 +747,11 @@ export function LiveTvPanel() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') void searchApi()
             }}
-            placeholder="query…"
             className="w-full bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px]"
+            placeholder="query…"
           />
           <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={() => void searchApi()}
-              className="flex-1 border border-[#222b36] rounded py-0.5"
-            >
+            <button type="button" onClick={() => void searchApi()} className="flex-1 border border-[#222b36] rounded py-0.5">
               Cerca
             </button>
             <button
@@ -720,7 +764,6 @@ export function LiveTvPanel() {
               LIVE
             </button>
           </div>
-
           <div className="flex flex-col gap-0.5 max-h-24 overflow-y-auto">
             {(feed.length ? feed : results).map((v) => (
               <button
@@ -728,7 +771,6 @@ export function LiveTvPanel() {
                 type="button"
                 onClick={() => play({ id: v.vid, name: v.n, videoId: v.vid }, sel)}
                 className="text-left text-[9px] px-1 py-0.5 rounded hover:bg-[#1a222d] truncate"
-                title={v.n}
               >
                 {v.live ? '● ' : ''}
                 {v.n}
@@ -742,14 +784,10 @@ export function LiveTvPanel() {
               type="password"
               value={keyDraft || apiKey}
               onChange={(e) => setKeyDraft(e.target.value)}
-              placeholder="obbligatoria per Auto"
               className="w-full bg-[#090c10] border border-[#222b36] rounded px-1.5 py-1 text-[10px] mb-1"
+              placeholder="per Auto"
             />
-            <button
-              type="button"
-              onClick={saveKey}
-              className="w-full border border-[#222b36] rounded py-0.5 hover:border-[#ffb000]"
-            >
+            <button type="button" onClick={saveKey} className="w-full border border-[#222b36] rounded py-0.5">
               Salva key
             </button>
           </div>
