@@ -1,5 +1,5 @@
 /**
- * JARVIS · NACS Labs — left rail (agente completo).
+ * JARVIS · NACS Labs — left rail (voce + ricerca web + agent).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -19,6 +19,12 @@ import {
   jarvisWelcome,
   pollJarvisAlerts,
 } from '@/analysis/aiDesk/jarvisAgent'
+import {
+  createRecognizer,
+  speakText,
+  stopSpeaking,
+  speechSupported,
+} from '@/analysis/aiDesk/jarvisVoice'
 import type { WidgetKind } from '@/types'
 
 interface Msg {
@@ -69,6 +75,9 @@ export function TradingChatRail() {
   const [mode, setMode] = useState<AiMode>('smc')
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [voiceOut, setVoiceOut] = useState(true)
+  const voiceCap = useMemo(() => speechSupported(), [])
   const [panelMenu, setPanelMenu] = useState<'open' | 'add' | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>(() => [
@@ -235,6 +244,12 @@ export function TradingChatRail() {
         for (const m of result.messages) {
           push(m.role, m.text)
         }
+        if (voiceOut) {
+          const spoken = [...result.messages]
+            .reverse()
+            .find((m) => m.role === 'ai' || m.role === 'agent')
+          if (spoken) speakText(spoken.text)
+        }
       } catch (e) {
         push('sys', e instanceof Error ? e.message : 'errore agent')
       } finally {
@@ -254,8 +269,42 @@ export function TradingChatRail() {
       api,
       push,
       ensurePanel,
+      voiceOut,
     ]
   )
+
+  const toggleListen = () => {
+    if (!voiceCap.stt) {
+      push('sys', 'Riconoscimento vocale non supportato in questo browser (prova Chrome).')
+      return
+    }
+    if (listening) {
+      setListening(false)
+      return
+    }
+    const rec = createRecognizer('it-IT')
+    if (!rec) return
+    setListening(true)
+    rec.onresult = (ev) => {
+      let text = ''
+      for (let i = 0; i < ev.results.length; i++) {
+        text += ev.results[i]![0]!.transcript
+      }
+      setInput(text)
+      const last = ev.results[ev.results.length - 1]
+      if (last && (last as { isFinal?: boolean }).isFinal) {
+        setListening(false)
+        void send(text)
+      }
+    }
+    rec.onerror = () => setListening(false)
+    rec.onend = () => setListening(false)
+    try {
+      rec.start()
+    } catch {
+      setListening(false)
+    }
+  }
 
   const onResizeStart = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -316,7 +365,7 @@ export function TradingChatRail() {
           </div>
           <div className="text-[10px] text-[#5e6673] truncate font-mono">
             {symbol} · {interval}
-            {busy ? ' · thinking' : ' · ready'}
+            {busy ? ' · thinking' : listening ? ' · listening' : ' · ready'}
           </div>
         </div>
         <button
@@ -470,16 +519,49 @@ export function TradingChatRail() {
               void send(input)
             }}
           >
+            <button
+              type="button"
+              title={
+                voiceCap.stt
+                  ? listening
+                    ? 'Stop ascolto'
+                    : 'Parla (microfono)'
+                  : 'Voce non supportata'
+              }
+              onClick={toggleListen}
+              className={`h-12 w-12 rounded-xl border shrink-0 text-[16px] ${
+                listening
+                  ? 'border-[#f0b90b] bg-[#f0b90b]/20 text-[#f0b90b] animate-pulse'
+                  : 'border-[#2b3139] text-[#848e9c] hover:border-[#f0b90b]/50'
+              }`}
+            >
+              {listening ? '■' : '🎤'}
+            </button>
             <input
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="help · analizza · prezzo ETH · notizie…"
+              placeholder="help · cerca Fed · analizza · parla…"
               aria-label="Messaggio JARVIS"
               className="flex-1 min-w-0 h-12 bg-[#12161c] border border-[#f0b90b]/40 rounded-xl px-3 text-[14px] text-[#eaecef] outline-none focus:border-[#f0b90b] placeholder:text-[#848e9c]"
               disabled={busy}
               autoComplete="off"
             />
+            <button
+              type="button"
+              title={voiceOut ? 'Disattiva lettura risposte' : 'Attiva lettura risposte'}
+              onClick={() => {
+                if (voiceOut) stopSpeaking()
+                setVoiceOut((v) => !v)
+              }}
+              className={`h-12 px-2 rounded-xl border shrink-0 text-[12px] font-semibold ${
+                voiceOut
+                  ? 'border-[#f0b90b]/50 text-[#f0b90b]'
+                  : 'border-[#2b3139] text-[#5e6673]'
+              }`}
+            >
+              TTS
+            </button>
             <button
               type="submit"
               disabled={busy || !input.trim()}
