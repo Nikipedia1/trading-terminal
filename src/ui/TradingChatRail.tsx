@@ -1,5 +1,5 @@
 /**
- * JARVIS · NACS Labs — left rail (voce + ricerca web + agent).
+ * JARVIS · NACS Labs — left rail (voce + ricerca web free + orb 3D).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -25,6 +25,7 @@ import {
   stopSpeaking,
   speechSupported,
 } from '@/analysis/aiDesk/jarvisVoice'
+import { JarvisOrb3D, type OrbState } from '@/ui/JarvisOrb3D'
 import type { WidgetKind } from '@/types'
 
 interface Msg {
@@ -331,7 +332,7 @@ export function TradingChatRail() {
         className="fixed left-0 top-1/2 -translate-y-1/2 z-[80] flex flex-col items-center gap-1 rounded-r-xl border border-l-0 border-[#f0b90b]/35 bg-[#0b0e11]/95 px-1.5 py-4 text-[#eaecef] shadow-[0_0_24px_rgba(240,185,11,0.12)] hover:bg-[#12161c] hover:text-[#f0b90b]"
         title="JARVIS Labs (Ctrl+Shift+L)"
       >
-        <span className="text-[11px] font-bold tracking-tight text-[#f0b90b]">J</span>
+        <JarvisOrb3D size={28} state="idle" />
         <span
           className="text-[9px] tracking-[0.2em] text-[#848e9c]"
           style={{ writingMode: 'vertical-rl' }}
@@ -356,9 +357,16 @@ export function TradingChatRail() {
       />
 
       <header className="flex items-center gap-2.5 px-3 py-2.5 border-b border-[#1e2329]/80 shrink-0 bg-[#0b0e11]">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 text-[10px] font-bold text-[#f0b90b]">
-          J
-        </div>
+        <JarvisOrb3D
+          size={40}
+          state={
+            (listening
+              ? 'listening'
+              : busy
+                ? 'thinking'
+                : 'idle') as OrbState
+          }
+        />
         <div className="min-w-0 flex-1">
           <div className="text-[12px] font-semibold tracking-tight text-[#eaecef]">
             JARVIS <span className="text-[#f0b90b]">Labs</span>
