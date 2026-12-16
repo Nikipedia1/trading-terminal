@@ -39,14 +39,14 @@ function parseNumber(t: string): number | null {
 
 export function toolGetPrice(ctx: MarketCtx, symbol?: string): ToolResult {
   const sym = (symbol || ctx.symbol).toUpperCase()
-  if (sym === ctx.symbol.toUpperCase() && ctx.ticker?.last != null) {
+  if (sym === ctx.symbol.toUpperCase() && ctx.ticker?.lastPrice != null) {
     return {
       ok: true,
       data: {
         symbol: sym,
-        price: ctx.ticker.last,
+        price: ctx.ticker.lastPrice,
         source: 'desk-ticker',
-        change24h: ctx.ticker.change24h,
+        change24h: ctx.ticker.priceChangePercent,
       },
     }
   }
@@ -78,9 +78,9 @@ export function toolAnalyze(ctx: MarketCtx): ToolResult {
     ctx.candles,
     ctx.orderBook,
     ctx.trades,
-    ctx.ticker?.high24h ?? null,
-    ctx.ticker?.low24h ?? null,
-    ctx.ticker?.last ?? null
+    ctx.ticker?.highPrice ?? null,
+    ctx.ticker?.lowPrice ?? null,
+    ctx.ticker?.lastPrice ?? null
   )
   return {
     ok: true,
@@ -88,9 +88,7 @@ export function toolAnalyze(ctx: MarketCtx): ToolResult {
       symbol: ctx.symbol,
       interval: ctx.interval,
       technical: ta,
-      smc: {
-        summary: smc.summary,
-      },
+      smc: { summary: smc.summary },
       liquidity: { summary: liq.summary },
     },
   }
@@ -118,8 +116,7 @@ export function toolPositionSize(
     return {
       ok: false,
       data: {
-        error:
-          "Capitale sconosciuto. Dimmi «ricorda capitale 25000 EUR».",
+        error: "Capitale sconosciuto. Dimmi «ricorda capitale 25000 EUR».",
       },
     }
   }
@@ -177,9 +174,9 @@ export function buildReports(ctx: MarketCtx): BuiltReports {
     ctx.candles,
     ctx.orderBook,
     ctx.trades,
-    ctx.ticker?.high24h ?? null,
-    ctx.ticker?.low24h ?? null,
-    ctx.ticker?.last ?? null
+    ctx.ticker?.highPrice ?? null,
+    ctx.ticker?.lowPrice ?? null,
+    ctx.ticker?.lastPrice ?? null
   )
   return { ta, smc, liq }
 }
