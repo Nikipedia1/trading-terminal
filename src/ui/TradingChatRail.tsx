@@ -1,6 +1,5 @@
 /**
- * JARVIS · NACS Labs — left rail.
- * Agent operativo: analisi desk, memoria, watchlist, avvisi, pannelli.
+ * JARVIS · NACS Labs — left rail (agente completo).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -15,7 +14,11 @@ import {
   loadAiSettings,
   type AiApiSettings,
 } from '@/analysis/aiDesk/aiApi'
-import { runJarvisAgent, jarvisWelcome } from '@/analysis/aiDesk/jarvisAgent'
+import {
+  runJarvisAgent,
+  jarvisWelcome,
+  pollJarvisAlerts,
+} from '@/analysis/aiDesk/jarvisAgent'
 import type { WidgetKind } from '@/types'
 
 interface Msg {
@@ -126,6 +129,30 @@ export function TradingChatRail() {
       return m
     })
   }, [symbol, interval])
+
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    const tick = async () => {
+      try {
+        const price = ticker?.lastPrice ?? null
+        const hits = await pollJarvisAlerts(symbol, price)
+        if (!alive || !hits.length) return
+        setMsgs((m) => [
+          ...m,
+          ...hits.map((text) => ({ id: ++seq, role: 'agent' as const, text })),
+        ])
+      } catch {
+        /* */
+      }
+    }
+    void tick()
+    const id = window.setInterval(() => void tick(), 45_000)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
+  }, [open, symbol, ticker?.lastPrice])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -447,7 +474,7 @@ export function TradingChatRail() {
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="analizza · prezzo · briefing · size…"
+              placeholder="help · analizza · prezzo ETH · notizie…"
               aria-label="Messaggio JARVIS"
               className="flex-1 min-w-0 h-12 bg-[#12161c] border border-[#f0b90b]/40 rounded-xl px-3 text-[14px] text-[#eaecef] outline-none focus:border-[#f0b90b] placeholder:text-[#848e9c]"
               disabled={busy}
