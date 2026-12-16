@@ -1,9 +1,5 @@
 /**
- * NACS Labs Agent (JARVIS-inspired) — ciclo di ragionamento sul desk.
- * - Dati sempre dal terminale live (niente numeri inventati)
- * - Memoria / watchlist / avvisi locali
- * - Apertura pannelli via intent
- * - LLM esterno opzionale (aiApi); altrimenti motore locale
+ * JARVIS · NACS Labs — agente completo sul desk.
  */
 
 import type { WidgetKind } from '@/types'
@@ -19,6 +15,7 @@ import {
   toolAnalyze,
   toolPositionSize,
   toolMarketBriefing,
+  toolNews,
 } from './jarvisTools'
 
 export interface JarvisMessage {
@@ -39,9 +36,18 @@ export interface JarvisRunResult {
   opened: WidgetKind[]
 }
 
-const SYSTEM_HINT = `Sei JARVIS, assistente AI del terminale NACS Labs.
-Regole: usa solo dati del desk/strumenti; non inventare prezzi o notizie;
-analisi = supporto decisionale, non consulenza finanziaria; sii sintetico e operativo.`
+const HELP = `
+**Comandi JARVIS**
+· analizza [SIMBOLO] — TA + SMC (+ liquidità se desk)
+· prezzo [SIMBOLO] — quotazione desk o Binance
+· briefing — watchlist / simbolo attivo
+· notizie [topic] — feed news del terminale
+· size entry X stop Y [risk Z] — position size
+· ricorda chiave valore · dimentica chiave
+· watchlist / aggiungi|togli watchlist SIMBOLO
+· alert SIMBOLO above|below PREZZO · check alert · lista avvisi
+· apri <pannello> — orderbook, livetv, news, …
+`.trim()
 
 function parseRemember(text: string): { key: string; value: string } | null {
   const m =
@@ -57,9 +63,10 @@ function parseForget(text: string): string | null {
 }
 
 function parseWatch(text: string): { action: 'add' | 'remove' | 'list'; symbol?: string } | null {
-  if (/\b(watchlist|lista\s*titoli)\b/i.test(text) && /\b(mostra|list|elenca)\b/i.test(text)) {
+  if (/\bwatchlist\b/i.test(text) && /\b(mostra|list|elenca|vedi)\b/i.test(text)) {
     return { action: 'list' }
   }
+  if (/^\s*watchlist\s*$/i.test(text)) return { action: 'list' }
   const add = text.match(/\b(?:aggiungi|add)\s+(?:alla\s+)?watchlist\s+([A-Za-z0-9/\-_]+)/i)
   if (add) return { action: 'add', symbol: add[1] }
   const rm = text.match(/\b(?:togli|rimuovi|remove)\s+(?:dalla\s+)?watchlist\s+([A-Za-z0-9/\-_]+)/i)
@@ -72,7 +79,8 @@ function parseAlert(text: string): { symbol: string; condition: 'above' | 'below
     /\b(?:alert|avviso)\s+([A-Za-z0-9/\-_]+)\s+(above|below|sopra|sotto)\s+([\d.,]+)/i
   )
   if (!m) return null
-  const price = Number(String(m[3]).replace(/\./g, '').replace(',', '.')) || Number(m[3])
+  const raw = m[3]!.replace(/\./g, '').replace(',', '.')
+  const price = Number(raw) || Number(m[3])
   if (!Number.isFinite(price)) return null
   const cond = /above|sopra/i.test(m[2]!) ? 'above' : 'below'
   return { symbol: m[1]!, condition: cond, price }
@@ -90,7 +98,14 @@ function parseSize(text: string): { entry: number; stop: number; risk?: number }
   return { entry, stop, risk }
 }
 
-/** Esegue un turno dell'agente Labs. */
+function extractSymbol(text: string, fallback: string): string {
+  const m = text.match(/\b([A-Z]{2,10}(?:USDT|USDC|USD|BTC|ETH)?)\b/)
+  if (m) return m[1]!
+  const m2 = text.match(/\b([A-Za-z]{2,10}\/[A-Za-z]{2,10})\b/)
+  if (m2) return m2[1]!
+  return fallback
+}
+
 export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunResult> {
   const { text, mode, ctx, ensurePanel } = input
   const q = text.trim()
@@ -98,7 +113,12 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
   const opened: WidgetKind[] = []
   if (!q) return { messages: out, opened }
 
-  // 1) Intent pannelli
+  if (/^\s*(help|aiuto|comandi|\?)\s*$/i.test(q)) {
+    out.push({ role: 'agent', text: HELP })
+    return { messages: out, opened }
+  }
+
+  // Pannelli
   const intent = resolvePanelIntent(q)
   if (intent.kinds.length) {
     for (const k of intent.kinds) {
@@ -113,7 +133,7 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     })
   }
 
-  // 2) Memoria / watchlist / alert / size (tool diretti)
+  // Memoria
   const rem = parseRemember(q)
   if (rem) {
     const r = jarvisMemory.remember(rem.key, rem.value)
@@ -129,6 +149,11 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     })
     return { messages: out, opened }
   }
+  if (/\b(memoria|memory)\b/i.test(q) && /\b(mostra|show|lista)\b/i.test(q)) {
+    out.push({ role: 'agent', text: `**Memoria**\n${jarvisMemory.summary()}` })
+    return { messages: out, opened }
+  }
+
   const wl = parseWatch(q)
   if (wl) {
     const r = jarvisMemory.watch(wl.action, wl.symbol)
@@ -137,45 +162,41 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
       text:
         wl.action === 'list'
           ? r.watchlist.length
-            ? `Watchlist: ${r.watchlist.join(', ')}`
-            : 'Watchlist vuota.'
-          : `Watchlist aggiornata: ${r.watchlist.join(', ') || '(vuota)'}`,
+            ? `Watchlist: **${r.watchlist.join(', ')}**`
+            : 'Watchlist vuota. Es: aggiungi alla watchlist ETHUSDT'
+          : `Watchlist: **${r.watchlist.join(', ') || '(vuota)'}**`,
     })
     return { messages: out, opened }
   }
+
   const al = parseAlert(q)
   if (al) {
     const r = jarvisMemory.addAlert(al.symbol, al.condition, al.price)
     out.push({
       role: 'agent',
-      text: `Avviso #${r.alert_id}: ${al.symbol} ${al.condition} ${al.price}. Controllato quando chiedi «check alert» o al prezzo desk.`,
+      text: `Avviso **#${r.alert_id}**: ${al.symbol} ${al.condition} ${al.price}. Controllo automatico attivo sul desk.`,
     })
     return { messages: out, opened }
   }
-  if (/\b(check\s*alert|controlla\s*avvisi|lista\s*avvisi)\b/i.test(q)) {
-    if (/lista|list/i.test(q)) {
-      const list = jarvisMemory.listAlerts()
-      out.push({
-        role: 'agent',
-        text: list.length
-          ? list.map((a) => `#${a.id} ${a.symbol} ${a.condition} ${a.price}`).join('\n')
-          : 'Nessun avviso attivo.',
-      })
-      return { messages: out, opened }
-    }
-    const hits = jarvisMemory.checkAlerts((sym) => {
-      const p = toolGetPrice(ctx, sym)
-      if (p.ok && typeof (p.data as { price?: number }).price === 'number') {
-        return (p.data as { price: number }).price
-      }
-      return null
-    })
+  if (/\b(lista\s*avvisi|list\s*alerts?)\b/i.test(q)) {
+    const list = jarvisMemory.listAlerts()
     out.push({
       role: 'agent',
-      text: hits.length ? hits.join('\n') : 'Nessun avviso colpito al prezzo desk attuale.',
+      text: list.length
+        ? list.map((a) => `#${a.id} ${a.symbol} ${a.condition} ${a.price}`).join('\n')
+        : 'Nessun avviso attivo.',
     })
     return { messages: out, opened }
   }
+  if (/\b(check\s*alert|controlla\s*avvisi)\b/i.test(q)) {
+    const hits = await checkAlertsAsync(ctx)
+    out.push({
+      role: 'agent',
+      text: hits.length ? hits.join('\n') : 'Nessun avviso colpito.',
+    })
+    return { messages: out, opened }
+  }
+
   const sz = parseSize(q)
   if (sz) {
     const r = toolPositionSize(sz.entry, sz.stop, sz.risk ?? 1)
@@ -188,11 +209,12 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
         risk_amount: number
         side: string
         warning: string | null
+        account_size: number
       }
       out.push({
         role: 'ai',
         text: [
-          `**Position size** (${d.side})`,
+          `**Position size** (${d.side}) · conto ${d.account_size}`,
           `Qty **${d.quantity}** · nozionale ~${d.position_value}`,
           `Rischio ~${d.risk_amount}`,
           d.warning ? `⚠️ ${d.warning}` : '',
@@ -204,39 +226,77 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     return { messages: out, opened }
   }
 
-  // 3) Briefing / prezzo / analisi esplicita
+  // News
+  if (/\b(notiz|news|headline)\b/i.test(q)) {
+    const topic = q
+      .replace(/\b(notiz[ie]?|news|headline|mostra|cerca)\b/gi, '')
+      .trim()
+    const r = await toolNews(topic || undefined)
+    if (!r.ok) {
+      out.push({ role: 'sys', text: String((r.data as { error?: string }).error) })
+    } else {
+      const news = (r.data as { news: { title: string; source: string; url: string }[] }).news
+      out.push({
+        role: 'ai',
+        text:
+          '**News**\n' +
+          news.map((n, i) => `${i + 1}. ${n.title} _(${n.source})_`).join('\n'),
+      })
+    }
+    // se solo news, fine; se anche analisi continua
+    if (!/\banalizz/i.test(q)) return { messages: out, opened }
+  }
+
+  // Briefing
   if (/\b(briefing|panoramica|riepilogo\s*mercato)\b/i.test(q)) {
-    const r = toolMarketBriefing(ctx)
-    const d = r.data as { briefing: { symbol: string; price?: number; bias?: string; note?: string; summary?: string[] }[] }
+    const r = await toolMarketBriefing(ctx)
+    const d = r.data as {
+      briefing: {
+        symbol: string
+        price?: number
+        change24h_pct?: number
+        bias?: string
+        note?: string
+        summary?: string[]
+      }[]
+    }
     const lines = d.briefing.map((b) => {
       if (b.note) return `· **${b.symbol}** — ${b.note}`
-      return `· **${b.symbol}** ${b.price} · bias ${b.bias || '—'}\n  ${(b.summary || []).join('; ')}`
+      const ch =
+        b.change24h_pct != null ? ` (${b.change24h_pct >= 0 ? '+' : ''}${b.change24h_pct}%)` : ''
+      return `· **${b.symbol}** ${b.price}${ch}${b.bias ? ` · ${b.bias}` : ''}`
     })
     out.push({ role: 'ai', text: `**Market briefing**\n${lines.join('\n')}` })
     return { messages: out, opened }
   }
 
-  if (/\b(prezzo|price|quotazione)\b/i.test(q) && !/\banalizz/i.test(q)) {
-    const r = toolGetPrice(ctx)
+  // Prezzo
+  if (/\b(prezzo|price|quotazione|quote)\b/i.test(q)) {
+    const sym = extractSymbol(q, ctx.symbol)
+    const r = await toolGetPrice(ctx, sym)
     if (r.ok) {
-      const d = r.data as { symbol: string; price: number; source: string }
+      const d = r.data as {
+        symbol: string
+        price: number
+        change24h_pct?: number
+        source: string
+      }
+      const ch =
+        d.change24h_pct != null
+          ? ` · 24h ${d.change24h_pct >= 0 ? '+' : ''}${d.change24h_pct}%`
+          : ''
       out.push({
         role: 'ai',
-        text: `**${d.symbol}** → **${d.price}** (${d.source})`,
+        text: `**${d.symbol}** → **${d.price}**${ch} _(${d.source})_`,
       })
     } else {
       out.push({ role: 'sys', text: String((r.data as { error?: string }).error) })
     }
-    // se solo prezzo e già aperti pannelli, stop
-    if (!/\b(analizz|bias|setup|rischio)\b/i.test(q) && intent.kinds.length) {
-      return { messages: out, opened }
-    }
-    if (!/\b(analizz|bias|setup|rischio|perch|come|support|resist)\b/i.test(q)) {
+    if (!/\b(analizz|bias|setup|rischio)\b/i.test(q)) {
       return { messages: out, opened }
     }
   }
 
-  // Solo apertura pannello, senza ricerca
   const wantsResearch =
     /\b(analizza|bias|support|resist|fvg|ob\b|risk|rischio|long|short|setup|scalp|swing|ricerca|research|perch|why|come|tecnico|smc)\b/i.test(
       q
@@ -246,37 +306,49 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     return { messages: out, opened }
   }
 
-  // 4) Report live
-  const reports = buildReports(ctx)
-  if (/\banalizz/i.test(q) && reports.ta && reports.smc && reports.liq) {
-    const full = toolAnalyze(ctx)
+  // Analisi esplicita (desk o remoto)
+  if (/\banalizz/i.test(q) || (wantsResearch && intent.kinds.length === 0)) {
+    const sym = extractSymbol(q, ctx.symbol)
+    const full = await toolAnalyze(ctx, sym)
     if (full.ok) {
+      const d = full.data as {
+        symbol: string
+        interval: string
+        source: string
+        bias: string
+        technical_summary: string[]
+        smc_summary: string[]
+        liquidity_summary: string[]
+      }
       out.push({
         role: 'ai',
         text: [
-          `**Research · ${ctx.symbol}** ${ctx.interval}`,
-          `Bias **${reports.ta.bias}**`,
-          ...(reports.ta.summary || []),
+          `**Research · ${d.symbol}** ${d.interval} _(${d.source})_`,
+          `Bias **${d.bias}**`,
+          ...(d.technical_summary || []),
           '',
           '— Structure / SMC —',
-          ...(reports.smc.summary || []),
+          ...(d.smc_summary || []),
           '',
           '— Liquidity —',
-          ...(reports.liq.summary || []),
-          '',
-          `_Memoria:_ ${jarvisMemory.summary().split('\n')[0] || '—'}`,
+          ...(d.liquidity_summary || []),
         ].join('\n'),
       })
       return { messages: out, opened }
     }
+    if (/\banalizz/i.test(q)) {
+      out.push({ role: 'sys', text: String((full.data as { error?: string }).error) })
+      return { messages: out, opened }
+    }
   }
 
-  // 5) LLM esterno se configurato
+  // LLM esterno
+  const reports = buildReports(ctx)
   const api = input.api ?? (typeof window !== 'undefined' ? loadAiSettings() : ({} as AiApiSettings))
   try {
     if (api && (api as { provider?: string }).provider && (api as { provider?: string }).provider !== 'local') {
       const { text: reply } = await callAiChat(
-        `${SYSTEM_HINT}\nMemoria utente:\n${jarvisMemory.summary()}\n\nUtente: ${q}`,
+        `Sei JARVIS sul terminale NACS. Memoria:\n${jarvisMemory.summary()}\n\nUtente: ${q}`,
         api,
         mode,
         reports.ta,
@@ -287,21 +359,72 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
       return { messages: out, opened }
     }
   } catch {
-    /* fallback locale */
+    /* local */
   }
 
-  // 6) Motore locale
   const { text: reply } = answerMessage(q, reports.ta, mode, reports.smc, reports.liq)
   out.push({ role: 'ai', text: reply })
   return { messages: out, opened }
 }
 
+async function checkAlertsAsync(ctx: MarketCtx): Promise<string[]> {
+  return jarvisMemory.checkAlerts((sym) => {
+    // sync path: only desk ticker
+    if (
+      ctx.ticker &&
+      ctx.symbol.toUpperCase().replace(/[/_\-]/g, '') ===
+        sym.toUpperCase().replace(/[/_\-]/g, '')
+    ) {
+      return ctx.ticker.lastPrice
+    }
+    return null
+  })
+}
+
+/** Controllo avvisi con fetch remoto (per timer UI). */
+export async function pollJarvisAlerts(
+  deskSymbol: string,
+  deskPrice: number | null
+): Promise<string[]> {
+  const alerts = jarvisMemory.listAlerts()
+  if (!alerts.length) return []
+  const hits: string[] = []
+  for (const a of [...alerts]) {
+    let p: number | null = null
+    if (
+      deskPrice != null &&
+      deskSymbol.toUpperCase().replace(/[/_\-]/g, '') ===
+        a.symbol.toUpperCase().replace(/[/_\-]/g, '')
+    ) {
+      p = deskPrice
+    } else {
+      const r = await toolGetPrice(
+        {
+          symbol: deskSymbol,
+          interval: '1h',
+          candles: [],
+          orderBook: null,
+          trades: [],
+          ticker: null,
+        },
+        a.symbol
+      )
+      if (r.ok) p = (r.data as { price: number }).price
+    }
+    if (p == null) continue
+    const ok = a.condition === 'above' ? p >= a.price : p <= a.price
+    if (ok) {
+      jarvisMemory.deleteAlert(a.id)
+      hits.push(`🔔 AVVISO #${a.id}: ${a.symbol} ${a.condition} ${a.price} (ora ${p})`)
+    }
+  }
+  return hits
+}
+
 export function jarvisWelcome(symbol: string, interval: string): string {
-  const mem = jarvisMemory.summary()
   return [
     '**JARVIS · NACS Labs** online.',
-    `Contesto desk: **${symbol}** · ${interval}.`,
-    mem !== '(vuota)' ? `Memoria attiva.` : 'Memoria vuota — es. «ricorda capitale 25000 EUR».',
-    'Prova: *analizza*, *prezzo*, *briefing*, *size entry 100 stop 95 risk 1*, *alert BTCUSDT above 100000*, *apri orderbook*.',
+    `Desk: **${symbol}** · ${interval}.`,
+    'Scrivi **help** per i comandi. Esempi: *analizza*, *prezzo ETHUSDT*, *briefing*, *notizie bitcoin*.',
   ].join(' ')
 }
