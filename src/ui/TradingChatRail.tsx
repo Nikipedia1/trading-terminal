@@ -1,26 +1,21 @@
 /**
- * NACS Labs Agent — left rail.
- * Composer always pinned to bottom of the rail.
+ * JARVIS · NACS Labs — left rail.
+ * Agent operativo: analisi desk, memoria, watchlist, avvisi, pannelli.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChatRailStore } from '@/stores/chatRailStore'
 import { useMarketStore } from '@/stores/marketStore'
 import { useLayoutStore, WIDGET_META } from '@/stores/layoutStore'
-import { analyzeCandles } from '@/analysis/aiDesk/taEngine'
-import { analyzeSmc } from '@/analysis/aiDesk/smcEngine'
-import { analyzeLiquidity } from '@/analysis/aiDesk/liquidityEngine'
 import {
   AI_MODES,
-  answerMessage,
   type AiMode,
 } from '@/analysis/aiDesk/chatEngine'
 import {
-  callAiChat,
   loadAiSettings,
   type AiApiSettings,
 } from '@/analysis/aiDesk/aiApi'
-import { resolvePanelIntent } from '@/analysis/aiDesk/panelIntent'
+import { runJarvisAgent, jarvisWelcome } from '@/analysis/aiDesk/jarvisAgent'
 import type { WidgetKind } from '@/types'
 
 interface Msg {
@@ -77,7 +72,7 @@ export function TradingChatRail() {
     {
       id: ++seq,
       role: 'agent',
-      text: 'NACS Labs Agent online. Scrivi sotto per analizzare il mercato o aprire pannelli.',
+      text: 'JARVIS · NACS Labs in avvio…',
     },
   ])
   const [api] = useState<AiApiSettings>(() =>
@@ -122,6 +117,15 @@ export function TradingChatRail() {
       window.setTimeout(() => inputRef.current?.focus(), 80)
     }
   }, [open])
+
+  useEffect(() => {
+    setMsgs((m) => {
+      if (m.length === 1 && m[0]?.role === 'agent') {
+        return [{ id: m[0].id, role: 'agent', text: jarvisWelcome(symbol, interval) }]
+      }
+      return m
+    })
+  }, [symbol, interval])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -185,70 +189,25 @@ export function TradingChatRail() {
       push('user', text)
       setBusy(true)
       try {
-        const intent = resolvePanelIntent(text)
-        if (intent.kinds.length) {
-          for (const k of intent.kinds) ensurePanel(k)
-          push(
-            'agent',
-            intent.note ||
-              `Apro ${intent.kinds.map((k) => WIDGET_META[k]?.title || k).join(', ')}`
-          )
+        const result = await runJarvisAgent({
+          text,
+          mode,
+          ctx: {
+            symbol,
+            interval,
+            candles,
+            orderBook,
+            trades,
+            ticker,
+          },
+          api,
+          ensurePanel: (kind) => {
+            ensurePanel(kind)
+          },
+        })
+        for (const m of result.messages) {
+          push(m.role, m.text)
         }
-
-        const r =
-          candles.length >= 8 ? analyzeCandles(candles, symbol, interval) : null
-        const s =
-          r && candles.length >= 8
-            ? analyzeSmc(candles, symbol, interval, orderBook, trades)
-            : null
-        const l =
-          r && candles.length >= 8
-            ? analyzeLiquidity(candles, orderBook, trades, ticker)
-            : null
-
-        const wantsResearch =
-          /\b(analizza|bias|support|resist|fvg|ob\b|risk|rischio|long|short|setup|scalp|swing|ricerca|research|perch|why|come)\b/i.test(
-            text
-          ) || intent.kinds.length === 0
-
-        if (!wantsResearch && intent.kinds.length) {
-          return
-        }
-
-        if (text.toLowerCase().includes('analizza') && r && s && l) {
-          push(
-            'ai',
-            [
-              `**Research · ${r.symbol}** ${r.interval}`,
-              `Bias **${r.bias}**`,
-              ...r.summary,
-              '',
-              '— Structure / SMC —',
-              ...s.summary,
-              '',
-              '— Liquidity —',
-              ...l.summary,
-            ].join('\n')
-          )
-          return
-        }
-
-        try {
-          if (
-            api &&
-            (api as { provider?: string }).provider &&
-            (api as { provider?: string }).provider !== 'local'
-          ) {
-            const { text: reply } = await callAiChat(text, api, mode, r, s, l)
-            push('ai', reply)
-            return
-          }
-        } catch {
-          /* local */
-        }
-
-        const { text: reply } = answerMessage(text, r, mode, s, l)
-        push('ai', reply)
       } catch (e) {
         push('sys', e instanceof Error ? e.message : 'errore agent')
       } finally {
@@ -294,9 +253,9 @@ export function TradingChatRail() {
         type="button"
         onClick={() => setOpen(true)}
         className="fixed left-0 top-1/2 -translate-y-1/2 z-[80] flex flex-col items-center gap-1 rounded-r-xl border border-l-0 border-[#f0b90b]/35 bg-[#0b0e11]/95 px-1.5 py-4 text-[#eaecef] shadow-[0_0_24px_rgba(240,185,11,0.12)] hover:bg-[#12161c] hover:text-[#f0b90b]"
-        title="NACS Labs Agent (Ctrl+Shift+L)"
+        title="JARVIS Labs (Ctrl+Shift+L)"
       >
-        <span className="text-[11px] font-bold tracking-tight text-[#f0b90b]">LABS</span>
+        <span className="text-[11px] font-bold tracking-tight text-[#f0b90b]">J</span>
         <span
           className="text-[9px] tracking-[0.2em] text-[#848e9c]"
           style={{ writingMode: 'vertical-rl' }}
@@ -322,11 +281,11 @@ export function TradingChatRail() {
 
       <header className="flex items-center gap-2.5 px-3 py-2.5 border-b border-[#1e2329]/80 shrink-0 bg-[#0b0e11]">
         <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#f0b90b]/40 bg-[#f0b90b]/10 text-[10px] font-bold text-[#f0b90b]">
-          NL
+          J
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-[12px] font-semibold tracking-tight text-[#eaecef]">
-            NACS Labs <span className="text-[#f0b90b]">Agent</span>
+            JARVIS <span className="text-[#f0b90b]">Labs</span>
           </div>
           <div className="text-[10px] text-[#5e6673] truncate font-mono">
             {symbol} · {interval}
@@ -467,7 +426,7 @@ export function TradingChatRail() {
           {busy && (
             <div className="text-[11px] text-[#848e9c] flex items-center gap-2">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#f0b90b] animate-pulse" />
-              Labs Agent · elaboro…
+              JARVIS · elaboro…
             </div>
           )}
         </div>
@@ -488,8 +447,8 @@ export function TradingChatRail() {
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Scrivi qui…"
-              aria-label="Messaggio Labs Agent"
+              placeholder="analizza · prezzo · briefing · size…"
+              aria-label="Messaggio JARVIS"
               className="flex-1 min-w-0 h-12 bg-[#12161c] border border-[#f0b90b]/40 rounded-xl px-3 text-[14px] text-[#eaecef] outline-none focus:border-[#f0b90b] placeholder:text-[#848e9c]"
               disabled={busy}
               autoComplete="off"
@@ -520,9 +479,9 @@ export function TradingChatToggleButton() {
           ? 'border-[#f0b90b]/50 text-[#f0b90b] bg-[#f0b90b]/10'
           : 'border-terminal-border text-terminal-muted'
       }`}
-      title="NACS Labs Agent (Ctrl+Shift+L)"
+      title="JARVIS Labs (Ctrl+Shift+L)"
     >
-      Labs
+      JARVIS
     </button>
   )
 }
