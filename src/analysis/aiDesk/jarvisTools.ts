@@ -1,6 +1,5 @@
 /**
  * Strumenti operativi dell'agente Labs (stile JARVIS).
- * Usano dati live del desk + memoria locale. Nessun ordine reale.
  */
 
 import type { Candle, OrderBook, Trade, Ticker } from '@/types'
@@ -27,7 +26,6 @@ export interface ToolResult {
 function parseNumber(t: string): number | null {
   let s = t.trim().replace(/\s/g, '')
   if (!s) return null
-  // 25.000,50 IT → 25000.50
   if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
     s = s.replace(/\./g, '').replace(',', '.')
   } else if (s.includes(',') && !s.includes('.')) {
@@ -39,7 +37,6 @@ function parseNumber(t: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-/** Prezzo da ticker desk o ultima candela. */
 export function toolGetPrice(ctx: MarketCtx, symbol?: string): ToolResult {
   const sym = (symbol || ctx.symbol).toUpperCase()
   if (sym === ctx.symbol.toUpperCase() && ctx.ticker?.last != null) {
@@ -63,7 +60,7 @@ export function toolGetPrice(ctx: MarketCtx, symbol?: string): ToolResult {
   return {
     ok: false,
     data: {
-      error: `Prezzo non in desk per ${sym}. Imposta il simbolo sul terminale o chiedi analisi sul simbolo attivo.`,
+      error: `Prezzo non in desk per ${sym}. Imposta il simbolo sul terminale.`,
     },
   }
 }
@@ -72,18 +69,19 @@ export function toolAnalyze(ctx: MarketCtx): ToolResult {
   if (ctx.candles.length < 30) {
     return {
       ok: false,
-      data: { error: 'Servono almeno ~30 candele sul desk. Attendi il feed o cambia intervallo.' },
+      data: { error: 'Servono almeno ~30 candele sul desk.' },
     }
   }
   const ta = analyzeCandles(ctx.candles, ctx.symbol, ctx.interval)
-  const smc = analyzeSmc(
+  const smc = analyzeSmc(ctx.candles)
+  const liq = analyzeLiquidity(
     ctx.candles,
-    ctx.symbol,
-    ctx.interval,
     ctx.orderBook,
-    ctx.trades
+    ctx.trades,
+    ctx.ticker?.high24h ?? null,
+    ctx.ticker?.low24h ?? null,
+    ctx.ticker?.last ?? null
   )
-  const liq = analyzeLiquidity(ctx.candles, ctx.orderBook, ctx.trades, ctx.ticker)
   return {
     ok: true,
     data: {
@@ -91,10 +89,7 @@ export function toolAnalyze(ctx: MarketCtx): ToolResult {
       interval: ctx.interval,
       technical: ta,
       smc: {
-        bias: smc.bias,
         summary: smc.summary,
-        fvgs: smc.fvgs?.slice?.(0, 5),
-        orderBlocks: smc.orderBlocks?.slice?.(0, 5),
       },
       liquidity: { summary: liq.summary },
     },
@@ -112,7 +107,8 @@ export function toolPositionSize(
   }
   let acct = accountSize
   if (acct == null) {
-    const fact = jarvisMemory.snapshot().facts['capitale'] || jarvisMemory.snapshot().facts['capital']
+    const facts = jarvisMemory.snapshot().facts
+    const fact = facts['capitale'] || facts['capital']
     if (fact) {
       const m = fact.match(/\d[\d.,]*/)
       if (m) acct = parseNumber(m[0]) ?? undefined
@@ -123,7 +119,7 @@ export function toolPositionSize(
       ok: false,
       data: {
         error:
-          "Capitale sconosciuto. Dimmi «ricorda capitale 25000 EUR» oppure specifica account_size.",
+          "Capitale sconosciuto. Dimmi «ricorda capitale 25000 EUR».",
       },
     }
   }
@@ -137,10 +133,7 @@ export function toolPositionSize(
       risk_amount: Math.round(riskAmt * 100) / 100,
       risk_pct: riskPct,
       side: stop < entry ? 'long' : 'short',
-      warning:
-        qty * entry > acct
-          ? 'Valore posizione > capitale: serve leva o riduci il rischio'
-          : null,
+      warning: qty * entry > acct ? 'Valore posizione > capitale' : null,
     },
   }
 }
@@ -179,7 +172,14 @@ export type BuiltReports = {
 export function buildReports(ctx: MarketCtx): BuiltReports {
   if (ctx.candles.length < 8) return { ta: null, smc: null, liq: null }
   const ta = analyzeCandles(ctx.candles, ctx.symbol, ctx.interval)
-  const smc = analyzeSmc(ctx.candles, ctx.symbol, ctx.interval, ctx.orderBook, ctx.trades)
-  const liq = analyzeLiquidity(ctx.candles, ctx.orderBook, ctx.trades, ctx.ticker)
+  const smc = analyzeSmc(ctx.candles)
+  const liq = analyzeLiquidity(
+    ctx.candles,
+    ctx.orderBook,
+    ctx.trades,
+    ctx.ticker?.high24h ?? null,
+    ctx.ticker?.low24h ?? null,
+    ctx.ticker?.last ?? null
+  )
   return { ta, smc, liq }
 }
