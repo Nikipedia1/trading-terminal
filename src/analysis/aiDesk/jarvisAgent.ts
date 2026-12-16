@@ -17,6 +17,7 @@ import {
   toolMarketBriefing,
   toolNews,
 } from './jarvisTools'
+import { fetchWebSearch, fetchPageText } from './jarvisMarket'
 
 export interface JarvisMessage {
   role: 'user' | 'ai' | 'sys' | 'agent'
@@ -41,12 +42,15 @@ const HELP = `
 · analizza [SIMBOLO] — TA + SMC (+ liquidità se desk)
 · prezzo [SIMBOLO] — quotazione desk o Binance
 · briefing — watchlist / simbolo attivo
-· notizie [topic] — feed news del terminale
+· notizie [topic] — feed RSS del terminale
+· cerca <query> — ricerca web (Serper/Tavily)
+· leggi <url> — testo di una pagina pubblica
 · size entry X stop Y [risk Z] — position size
 · ricorda chiave valore · dimentica chiave
 · watchlist / aggiungi|togli watchlist SIMBOLO
 · alert SIMBOLO above|below PREZZO · check alert · lista avvisi
 · apri <pannello> — orderbook, livetv, news, …
+· Microfono in basso: chat vocale (browser)
 `.trim()
 
 function parseRemember(text: string): { key: string; value: string } | null {
@@ -118,7 +122,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     return { messages: out, opened }
   }
 
-  // Pannelli
   const intent = resolvePanelIntent(q)
   if (intent.kinds.length) {
     for (const k of intent.kinds) {
@@ -133,7 +136,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     })
   }
 
-  // Memoria
   const rem = parseRemember(q)
   if (rem) {
     const r = jarvisMemory.remember(rem.key, rem.value)
@@ -226,7 +228,69 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     return { messages: out, opened }
   }
 
-  // News
+  // Ricerca web
+  if (/\b(cerca\s+sul\s+web|web\s*search|search\s+web)\b/i.test(q) || /^\s*cerca\s+/i.test(q)) {
+    const query = q
+      .replace(/^\s*cerca\s+(sul\s+web\s+)?/i, '')
+      .replace(/\b(web\s*search|search\s+web)\b/i, '')
+      .trim()
+    if (query.length < 2) {
+      out.push({ role: 'sys', text: 'Specifica cosa cercare. Es: cerca Fed rate decision' })
+      return { messages: out, opened }
+    }
+    const topic = /\b(news|notiz)/i.test(q)
+      ? 'news'
+      : /\b(finance|mercati|stock|crypto)\b/i.test(q)
+        ? 'finance'
+        : 'general'
+    const r = await fetchWebSearch(query, topic, 5)
+    if (r.error && !r.results.length) {
+      out.push({
+        role: 'sys',
+        text: r.error.includes('Nessun motore')
+          ? 'Ricerca web non configurata: aggiungi SERPER_API_KEY o TAVILY_API_KEY nei secret Cloudflare.'
+          : r.error,
+      })
+      return { messages: out, opened }
+    }
+    const lines = (r.results || []).map(
+      (x, i) =>
+        `${i + 1}. **${x.title || '—'}**\n   ${(x.content || '').slice(0, 180)}\n   ${x.url || ''}`
+    )
+    out.push({
+      role: 'ai',
+      text: [
+        r.answer ? `**Sintesi:** ${r.answer}` : '',
+        `**Web** (${r.engine || 'search'})`,
+        ...lines,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    })
+    return { messages: out, opened }
+  }
+
+  // Leggi URL
+  {
+    const um =
+      q.match(/\b(?:leggi|read)\s+(https?:\/\/\S+)/i) ||
+      q.match(/\b(https?:\/\/\S+)\b/)
+    if (um && /\b(leggi|read|apri\s+pagina)\b/i.test(q)) {
+      const url = um[1]!.replace(/[.,;)]+$/, '')
+      const page = await fetchPageText(url)
+      if ('error' in page) {
+        out.push({ role: 'sys', text: page.error })
+      } else {
+        out.push({
+          role: 'ai',
+          text: `**Pagina** ${page.url}\n${page.text.slice(0, 1500)}${page.text.length > 1500 ? '…' : ''}`,
+        })
+      }
+      return { messages: out, opened }
+    }
+  }
+
+  // News RSS
   if (/\b(notiz|news|headline)\b/i.test(q)) {
     const topic = q
       .replace(/\b(notiz[ie]?|news|headline|mostra|cerca)\b/gi, '')
@@ -243,11 +307,9 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
           news.map((n, i) => `${i + 1}. ${n.title} _(${n.source})_`).join('\n'),
       })
     }
-    // se solo news, fine; se anche analisi continua
     if (!/\banalizz/i.test(q)) return { messages: out, opened }
   }
 
-  // Briefing
   if (/\b(briefing|panoramica|riepilogo\s*mercato)\b/i.test(q)) {
     const r = await toolMarketBriefing(ctx)
     const d = r.data as {
@@ -257,7 +319,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
         change24h_pct?: number
         bias?: string
         note?: string
-        summary?: string[]
       }[]
     }
     const lines = d.briefing.map((b) => {
@@ -270,7 +331,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     return { messages: out, opened }
   }
 
-  // Prezzo
   if (/\b(prezzo|price|quotazione|quote)\b/i.test(q)) {
     const sym = extractSymbol(q, ctx.symbol)
     const r = await toolGetPrice(ctx, sym)
@@ -306,7 +366,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     return { messages: out, opened }
   }
 
-  // Analisi esplicita (desk o remoto)
   if (/\banalizz/i.test(q) || (wantsResearch && intent.kinds.length === 0)) {
     const sym = extractSymbol(q, ctx.symbol)
     const full = await toolAnalyze(ctx, sym)
@@ -342,7 +401,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
     }
   }
 
-  // LLM esterno
   const reports = buildReports(ctx)
   const api = input.api ?? (typeof window !== 'undefined' ? loadAiSettings() : ({} as AiApiSettings))
   try {
@@ -369,7 +427,6 @@ export async function runJarvisAgent(input: JarvisRunInput): Promise<JarvisRunRe
 
 async function checkAlertsAsync(ctx: MarketCtx): Promise<string[]> {
   return jarvisMemory.checkAlerts((sym) => {
-    // sync path: only desk ticker
     if (
       ctx.ticker &&
       ctx.symbol.toUpperCase().replace(/[/_\-]/g, '') ===
@@ -381,7 +438,6 @@ async function checkAlertsAsync(ctx: MarketCtx): Promise<string[]> {
   })
 }
 
-/** Controllo avvisi con fetch remoto (per timer UI). */
 export async function pollJarvisAlerts(
   deskSymbol: string,
   deskPrice: number | null
@@ -425,6 +481,6 @@ export function jarvisWelcome(symbol: string, interval: string): string {
   return [
     '**JARVIS · NACS Labs** online.',
     `Desk: **${symbol}** · ${interval}.`,
-    'Scrivi **help** per i comandi. Esempi: *analizza*, *prezzo ETHUSDT*, *briefing*, *notizie bitcoin*.',
+    'Scrivi **help** · usa il **microfono** · es. *cerca Fed rates* · *analizza*.',
   ].join(' ')
 }
