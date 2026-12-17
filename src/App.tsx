@@ -25,7 +25,7 @@ import { FEATURES } from '@/lib/features'
 import { useSessionModeStore } from '@/stores/sessionModeStore'
 import { useCloudLayoutSync } from '@/workspace/useCloudLayoutSync'
 import { useMobileLayout } from '@/layout/useMobileLayout'
-import { BrandLogo, SplashLoader, BootSequence, BRAND } from '@/brand'
+import { BrandLogo, SplashLoader, BootSequence, BRAND, OrbitTerrainBackground } from '@/brand'
 import { usePlanStore } from '@/billing/planStore'
 import { DeskAddControls } from '@/ui/DeskAddControls'
 import { TradingChatRail, TradingChatToggleButton } from '@/ui/TradingChatRail'
@@ -89,10 +89,10 @@ function Controls() {
     updatePanel(primaryPanelId, { interval: v })
   }
   return (
-    <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-terminal-border bg-terminal-panel/95 density-compact">
+    <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-terminal-border bg-terminal-panel/80 backdrop-blur-sm density-compact">
       <SymbolBadge symbol={symbolDraft || symbol} size="sm" className="shrink-0" />
       <input
-        className="bg-terminal-bg border border-[#f0b90b]/40 rounded px-2 py-1 text-sm w-32 font-mono-nums font-semibold text-[#eaecef]"
+        className="bg-terminal-bg border border-[#E879F9]/40 rounded px-2 py-1 text-sm w-32 font-mono-nums font-semibold text-[#eaecef]"
         value={symbolDraft}
         list="top-symbol-presets"
         placeholder="BTCUSDT"
@@ -192,10 +192,24 @@ function TerminalApp() {
   return (
     <div
       className={
-        mobile ? 'nacs-desk h-full flex flex-col pb-7 tt-mobile-shell' : 'nacs-desk h-full flex flex-col pb-7'
+        mobile
+          ? 'nacs-desk relative h-full flex flex-col pb-7 tt-mobile-shell'
+          : 'nacs-desk relative h-full flex flex-col pb-7'
       }
     >
-      <header className="nacs-app-header flex items-stretch justify-between gap-3 pr-3 density-compact min-h-[56px]">
+      {/* Cinematic fuchsia terrain under the whole desk */}
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden>
+        <OrbitTerrainBackground intensity="strong" opacity={0.72} />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(5,6,10,0.55) 0%, rgba(5,6,10,0.35) 40%, rgba(5,6,10,0.7) 100%)',
+          }}
+        />
+      </div>
+
+      <header className="relative z-10 nacs-app-header flex items-stretch justify-between gap-3 pr-3 density-compact min-h-[56px] bg-terminal-panel/70 backdrop-blur-md">
         <div className="nacs-header-brand flex items-center pl-1 pr-2 self-stretch">
           <BrandLogo size="sm" showWordmark={false} fullLogo />
         </div>
@@ -227,7 +241,7 @@ function TerminalApp() {
         </div>
       </header>
       <MobileBanner />
-      <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
+      <div className="relative z-10 flex-1 min-h-0 flex flex-row overflow-hidden">
         <TradingChatRail />
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           <Controls />
@@ -332,7 +346,7 @@ function AuthControls() {
   return (
     <button
       type="button"
-      className="text-[11px] px-2.5 py-1 rounded border border-[#f0b90b]/50 bg-[#f0b90b]/10 text-[#f0b90b] hover:bg-[#f0b90b]/20 font-medium"
+      className="text-[11px] px-2.5 py-1 rounded border border-[#E879F9]/50 bg-[#E879F9]/10 text-[#E879F9] hover:bg-[#E879F9]/20 font-medium"
       onClick={() => {
         try {
           sessionStorage.removeItem('nacs-boot-done')
