@@ -60,12 +60,12 @@ function base32Decode(input: string): Uint8Array {
 async function hotp(secret: Uint8Array, counter: number): Promise<string> {
   const buf = new ArrayBuffer(8)
   const view = new DataView(buf)
-  // high 32 bits 0 for typical counters
+  // high 32 bits zero for counters that fit in JS number safely
   view.setUint32(0, 0)
   view.setUint32(4, counter >>> 0)
   const key = await crypto.subtle.importKey(
     'raw',
-    secret,
+    secret.buffer.slice(secret.byteOffset, secret.byteOffset + secret.byteLength) as ArrayBuffer,
     { name: 'HMAC', hash: 'SHA-1' },
     false,
     ['sign']
@@ -99,17 +99,17 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
 
   const bodyRes = await readJsonBody<{
     action?: string
-    code?: string
     email?: string
     password?: string
+    code?: string
   }>(request)
   if (!bodyRes.ok) return bodyRes.response
   const action = String(bodyRes.data.action || '')
 
-  // Setup / disable requires session
+  // Setup / enable / disable require authenticated session
   if (action === 'setup' || action === 'enable' || action === 'disable') {
     const auth = await requireUser(env, request)
-    if (auth instanceof Response) return auth
+    if (!auth.ok) return auth.response
     const user = auth.user as UserRecord & { totpSecret?: string; totpEnabled?: boolean }
 
     if (action === 'setup') {
@@ -121,13 +121,13 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
       await saveUser(env.WORKSPACE_KV, user)
       const issuer = encodeURIComponent('NACS Lab Terminal')
       const label = encodeURIComponent(user.email)
-      const otpauth = `otpauth://totp/${issuer}:${label}?secret=${secret}&issuer=${issuer}&digits=6&period=30`
-      return json({ secret, otpauth }, 200, request)
+      const otpauth = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&digits=6&period=30`
+      return json({ secret, otpauth, totpEnabled: false }, 200, request)
     }
 
     if (action === 'enable') {
-      const code = String(bodyRes.data.code || '')
       if (!user.totpSecret) return bad('run setup first', 400, request)
+      const code = String(bodyRes.data.code || '')
       if (!(await verifyTotp(user.totpSecret, code))) return bad('invalid code', 401, request)
       user.totpEnabled = true
       user.updatedAt = Date.now()
@@ -164,8 +164,45 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
       return bad('invalid credentials', 401, request)
     }
     if (user.totpEnabled && user.totpSecret) {
-      const code = String(bodyRes.data.code || '')
-      if (!(await verifyTotp(user.totpSecret, code))) return bad('invalid 2FA code', 401, request)
+      const code = String(bodyRes.data.code || '').replace(/\D/g, '').slice(0, 6)
+      const failKey = `totp:fail:${email}`
+      const MAX_ATTEMPTS = 5
+      const rawFail = await env.WORKSPACE_KV.get(failKey)
+      let fails = 0
+      try {
+        fails = rawFail ? Number(JSON.parse(rawFail).n || 0) : 0
+      } catch {
+        fails = 0
+      }
+      if (fails >= MAX_ATTEMPTS) {
+        return json(
+          {
+            error: 'Troppi tentativi OTP – riprova tra qualche minuto',
+            remainingAttempts: 0,
+          },
+          429,
+          request
+        )
+      }
+      if (code.length !== 6 || !(await verifyTotp(user.totpSecret, code))) {
+        fails += 1
+        await env.WORKSPACE_KV.put(failKey, JSON.stringify({ n: fails }), {
+          expirationTtl: 600,
+        })
+        const remainingAttempts = Math.max(0, MAX_ATTEMPTS - fails)
+        return json(
+          {
+            error:
+              remainingAttempts > 0
+                ? 'Codice OTP non valido'
+                : 'Troppi tentativi OTP – riprova tra qualche minuto',
+            remainingAttempts,
+          },
+          remainingAttempts > 0 ? 401 : 429,
+          request
+        )
+      }
+      await env.WORKSPACE_KV.delete(failKey)
     }
     const token = await createSession(env.WORKSPACE_KV, user)
     // index session
