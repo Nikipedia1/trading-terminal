@@ -1,11 +1,12 @@
 /**
  * Professional cold-start: animated progress → faux terminal bootstrap.
- * Theme: NACS Lab dark + gold. No real package installs — pure UX theatre.
+ * Theme: NACS Lab dark + fuchsia orbit terrain.
  */
 
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { BRAND } from './identity'
 import { BrandLogo } from './BrandLogo'
+import { OrbitTerrainBackground } from './OrbitTerrainBackground'
 import { PLANS, type PlanId } from '@/billing/plans'
 
 type Phase = 'progress' | 'terminal' | 'exit'
@@ -100,10 +101,10 @@ const KIND_CLASS: Record<LineKind, string> = {
   sys: 'text-[#5e6673]',
   ok: 'text-[#0ecb81]',
   info: 'text-[#c8cdd5]',
-  warn: 'text-[#f0b90b]',
-  cmd: 'text-[#f0b90b] font-semibold',
+  warn: 'text-[#E879F9]',
+  cmd: 'text-[#E879F9] font-semibold',
   dim: 'text-[#3d4450]',
-  gold: 'text-[#f0b90b]',
+  gold: 'text-[#E879F9]',
 }
 
 const PROGRESS_LABELS = [
@@ -201,30 +202,24 @@ export function BootSequence({
 
   return (
     <div
-      className={`min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 relative overflow-hidden bg-[#05070a] transition-opacity duration-500 ${
+      className={`min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 relative overflow-hidden bg-[#05060A] transition-opacity duration-500 ${
         fadeOut ? 'opacity-0' : 'opacity-100'
       }`}
-      style={{
-        backgroundImage: `url(${BRAND.splashHeroUrl})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-      }}
       role="status"
       aria-live="polite"
       aria-label="NACS Lab boot sequence"
     >
+      <OrbitTerrainBackground intensity="strong" opacity={0.92} />
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
             phase === 'terminal'
-              ? 'radial-gradient(ellipse 50% 45% at 50% 40%, rgba(5,8,14,0.35) 0%, rgba(5,8,14,0.82) 75%, #05070a 100%)'
-              : 'radial-gradient(ellipse 55% 50% at 50% 45%, rgba(5,8,14,0.12) 0%, rgba(5,8,14,0.55) 70%, rgba(5,8,14,0.85) 100%)',
+              ? 'radial-gradient(ellipse 50% 45% at 50% 40%, rgba(5,6,10,0.35) 0%, rgba(5,6,10,0.82) 75%, #05060A 100%)'
+              : 'radial-gradient(ellipse 55% 50% at 50% 45%, rgba(5,6,10,0.15) 0%, rgba(5,6,10,0.55) 70%, rgba(5,6,10,0.88) 100%)',
         }}
         aria-hidden
       />
-      <div className="nacs-splash-scan opacity-40" aria-hidden />
 
       <div className="relative z-10 w-full max-w-2xl flex flex-col items-center gap-5">
         <div
@@ -259,13 +254,13 @@ export function BootSequence({
                 <span className="text-[#eaecef] font-medium tracking-wide">
                   {PROGRESS_LABELS[labelIdx]}
                 </span>
-                <span className="font-mono-nums text-[#f0b90b] tabular-nums text-[13px] font-semibold">
+                <span className="font-mono-nums text-[#E879F9] tabular-nums text-[13px] font-semibold">
                   {pctShow}%
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-[#1e2329] overflow-hidden border border-[#2b3139]/60">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#c99400] via-[#f0b90b] to-[#ffe08a] shadow-[0_0_12px_rgba(240,185,11,0.45)] transition-[width] duration-100 ease-out"
+                  className="h-full rounded-full bg-gradient-to-r from-[#A21CAF] via-[#E879F9] to-[#F0ABFC] shadow-[0_0_12px_rgba(232,121,249,0.45)] transition-[width] duration-100 ease-out"
                   style={{ width: `${pctShow}%` }}
                 />
               </div>
@@ -281,7 +276,7 @@ export function BootSequence({
           <div className="w-full rounded-xl border border-[#2b3139] bg-[#0a0d12]/92 backdrop-blur-md shadow-[0_24px_80px_rgba(0,0,0,0.65)] overflow-hidden">
             <div className="flex items-center gap-2 px-3 py-2 border-b border-[#1e2329] bg-[#0d1117]/95">
               <span className="w-2.5 h-2.5 rounded-full bg-[#f6465d]/90" />
-              <span className="w-2.5 h-2.5 rounded-full bg-[#f0b90b]/90" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#E879F9]/90" />
               <span className="w-2.5 h-2.5 rounded-full bg-[#0ecb81]/90" />
               <span className="ml-2 text-[11px] text-[#848e9c] font-mono tracking-wide truncate">
                 nacs-lab — bootstrap — {BRAND.versionLabel}
@@ -301,13 +296,13 @@ export function BootSequence({
                 </div>
               ))}
               {visibleCount < lines.length && (
-                <span className="inline-block w-2 h-3.5 bg-[#f0b90b] ml-0.5 align-middle animate-pulse" />
+                <span className="inline-block w-2 h-3.5 bg-[#E879F9] ml-0.5 align-middle animate-pulse" />
               )}
             </div>
 
             <div className="px-3 py-1.5 border-t border-[#1e2329] flex items-center justify-between text-[9px] text-[#5e6673] uppercase tracking-wider">
               <span>pkg · feeds · session · desk</span>
-              <span className="text-[#f0b90b]/80">
+              <span className="text-[#E879F9]/80">
                 {Math.min(100, Math.round((visibleCount / Math.max(lines.length, 1)) * 100))}%
               </span>
             </div>
