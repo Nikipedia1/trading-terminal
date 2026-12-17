@@ -5,11 +5,11 @@
 
 import { useState, type FormEvent } from 'react'
 import { useAuthStore } from './authStore'
-import { BrandLogo } from '@/brand'
+import { BrandLogo, OrbitTerrainBackground } from '@/brand'
 import { DisclaimerBanner } from '@/compliance/DisclaimerBanner'
 
 const fieldClass =
-  'w-full bg-[#0b0e11] border border-[#2b3139] rounded-lg px-3 py-2.5 text-sm text-[#eaecef] placeholder:text-[#5e6673] outline-none transition-colors focus:border-[#f0b90b] focus:ring-1 focus:ring-[#f0b90b]/30 [color-scheme:dark]'
+  'w-full bg-[#0b0e11] border border-[#2b3139] rounded-lg px-3 py-2.5 text-sm text-[#eaecef] placeholder:text-[#5e6673] outline-none transition-colors focus:border-[#E879F9] focus:ring-1 focus:ring-[#E879F9]/30 [color-scheme:dark]'
 
 export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
   const login = useAuthStore((s) => s.login)
@@ -111,7 +111,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
       className={
         embedded
           ? 'w-full'
-          : 'w-full max-w-md rounded-2xl border border-[#2b3139] bg-[#0d1117]/95 shadow-2xl shadow-black/50 p-6 sm:p-8 backdrop-blur-md'
+          : 'w-full max-w-md rounded-2xl border border-[#2b3139] bg-[#0d1117]/92 shadow-2xl shadow-black/50 p-6 sm:p-8 backdrop-blur-md'
       }
     >
       {!embedded && (
@@ -137,7 +137,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
               className={
                 'flex-1 py-2 rounded-md text-[11px] font-semibold uppercase tracking-wide transition-colors ' +
                 (mode === m
-                  ? 'bg-[#1e2329] text-[#f0b90b]'
+                  ? 'bg-[#1e2329] text-[#E879F9]'
                   : 'text-[#5e6673] hover:text-[#848e9c]')
               }
               onClick={() => {
@@ -322,7 +322,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
                 <label className="flex items-start gap-2 text-[10px] text-[#848e9c] cursor-pointer">
                   <input
                     type="checkbox"
-                    className="mt-0.5 accent-[#f0b90b]"
+                    className="mt-0.5 accent-[#E879F9]"
                     checked={acceptTerms}
                     onChange={(e) => setAcceptTerms(e.target.checked)}
                     required
@@ -335,7 +335,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
                 <label className="flex items-start gap-2 text-[10px] text-[#848e9c] cursor-pointer">
                   <input
                     type="checkbox"
-                    className="mt-0.5 accent-[#f0b90b]"
+                    className="mt-0.5 accent-[#E879F9]"
                     checked={acceptRisk}
                     onChange={(e) => setAcceptRisk(e.target.checked)}
                     required
@@ -363,7 +363,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
         <button
           type="submit"
           disabled={busy}
-          className="w-full py-3 rounded-lg bg-[#f0b90b] text-[#0b0e11] font-bold text-sm tracking-wide hover:bg-[#f5c93a] active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_24px_rgba(240,185,11,0.25)]"
+          className="w-full py-3 rounded-lg bg-[#E879F9] text-[#0b0e11] font-bold text-sm tracking-wide hover:bg-[#F0ABFC] active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_24px_rgba(232,121,249,0.28)]"
         >
           {busy
             ? 'Please wait…'
@@ -389,9 +389,16 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
   if (embedded) return form
 
   return (
-    <div className="nacs-splash min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="nacs-splash-grid" aria-hidden />
-      <div className="nacs-splash-glow" aria-hidden />
+    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden bg-[#05060A]">
+      <OrbitTerrainBackground intensity="strong" opacity={0.9} />
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 55% 50% at 50% 45%, rgba(5,6,10,0.2) 0%, rgba(5,6,10,0.65) 70%, rgba(5,6,10,0.9) 100%)',
+        }}
+        aria-hidden
+      />
       <div className="relative z-10 w-full max-w-md">{form}</div>
     </div>
   )
