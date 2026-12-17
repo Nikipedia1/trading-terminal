@@ -71,7 +71,10 @@ interface AuthState {
 async function api<T>(
   path: string,
   opts: RequestInit = {}
-): Promise<{ ok: true; data: T } | { ok: false; error: string; status: number }> {
+): Promise<
+  | { ok: true; data: T }
+  | { ok: false; error: string; status: number; remainingAttempts?: number }
+> {
   const headers: Record<string, string> = {
     ...(opts.headers as Record<string, string>),
   }
@@ -96,7 +99,18 @@ async function api<T>(
         data && typeof data === 'object' && 'error' in data
           ? String((data as { error: string }).error)
           : res.statusText
-      return { ok: false, error: err, status: res.status }
+      const remainingAttempts =
+        data && typeof data === 'object' && 'remainingAttempts' in data
+          ? Number((data as { remainingAttempts: number }).remainingAttempts)
+          : undefined
+      return {
+        ok: false,
+        error: err,
+        status: res.status,
+        remainingAttempts: Number.isFinite(remainingAttempts as number)
+          ? (remainingAttempts as number)
+          : undefined,
+      }
     }
     return { ok: true, data: data as T }
   } catch (e) {
@@ -110,7 +124,7 @@ async function api<T>(
 
 function clearLegacyToken() {
   try {
-    localStorage.removeItem('tt-auth-token')
+    localStorage.removeItem('nacs-auth-token')
   } catch {
     /* */
   }
@@ -118,19 +132,9 @@ function clearLegacyToken() {
 
 function onAuthed(user: AuthUser) {
   setStorageUserId(user.id)
-  try {
-    const plan = user.planId
-    if (plan === 'free' || plan === 'pro' || plan === 'team') {
-      localStorage.setItem('tt-plan:v1', plan)
-    }
-  } catch {
-    /* */
-  }
-  auditAppend({
-    mode: 'paper',
-    action: 'arm_live',
+  void auditAppend({
+    type: 'auth',
     detail: `login ${user.email} role=${user.role} plan=${user.planId || 'free'} level=${user.level || 'base'}`,
-    ok: true,
   })
 }
 
@@ -145,34 +149,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   cancelTotp: () => set({ pendingTotp: null }),
 
   refreshMe: async () => {
-    clearLegacyToken()
-    const res = await api<{ user: AuthUser }>('/api/auth/me')
+    const res = await api<AuthUser>('/api/auth/me')
     if (!res.ok) {
-      const isDev =
-        typeof import.meta !== 'undefined' &&
-        Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV)
-      if (isDev && (res.status === 0 || res.status === 404)) {
-        setStorageUserId('dev-local')
-        set({
-          user: {
-            id: 'dev-local',
-            email: 'dev@localhost',
-            role: 'admin',
-            planId: 'team',
-            level: 'premium',
-            createdAt: Date.now(),
-          },
-          status: 'authenticated',
-          error: null,
-        })
-        return
-      }
       setStorageUserId(null)
       set({ user: null, status: 'guest' })
       return
     }
-    onAuthed(res.data.user)
-    set({ user: res.data.user, status: 'authenticated', error: null })
+    setStorageUserId(res.data.id)
+    set({ user: res.data, status: 'authenticated' })
   },
 
   login: async (email, password) => {
@@ -185,7 +169,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     )
     if (totpRes.ok) {
-      set({ busy: false })
       clearLegacyToken()
       onAuthed(totpRes.data.user)
       set({
@@ -193,10 +176,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         status: 'authenticated',
         error: null,
         pendingTotp: null,
+        busy: false,
       })
       return true
     }
-    if (totpRes.error?.toLowerCase().includes('2fa')) {
+    if (totpRes.error?.toLowerCase().includes('2fa') || totpRes.error?.toLowerCase().includes('code')) {
       set({
         busy: false,
         pendingTotp: { email, password },
@@ -211,7 +195,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     })
     set({ busy: false })
     if (!res.ok) {
-      setStorageUserId(null)
+      if (res.error?.toLowerCase().includes('2fa')) {
+        set({
+          pendingTotp: { email, password },
+          error: 'Inserisci il codice OTP dell authenticator',
+        })
+        return false
+      }
       set({ error: res.error, status: 'guest', user: null })
       return false
     }
@@ -221,6 +211,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       user: res.data.user,
       status: 'authenticated',
       error: null,
+      pendingTotp: null,
     })
     return true
   },
@@ -243,7 +234,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     })
     set({ busy: false })
     if (!res.ok) {
-      set({ error: res.error })
+      const left =
+        typeof res.remainingAttempts === 'number'
+          ? ` · tentativi rimasti: ${res.remainingAttempts}`
+          : ''
+      set({ error: `${res.error}${left}` })
       return false
     }
     clearLegacyToken()
@@ -271,11 +266,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
     clearLegacyToken()
     onAuthed(res.data.user)
-    set({
-      user: res.data.user,
-      status: 'authenticated',
-      error: null,
-    })
+    set({ user: res.data.user, status: 'authenticated', error: null })
     return true
   },
 
@@ -283,21 +274,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await api('/api/auth/logout', { method: 'POST' })
     clearLegacyToken()
     setStorageUserId(null)
-    auditAppend({
-      mode: 'paper',
-      action: 'disarm_live',
-      detail: 'logout',
-      ok: true,
-    })
     set({ user: null, status: 'guest', error: null, pendingTotp: null })
   },
 
   revokeAllSessions: async () => {
     await api('/api/auth/sessions?all=1', { method: 'DELETE' })
-    await get().logout()
+    clearLegacyToken()
+    setStorageUserId(null)
+    set({ user: null, status: 'guest', error: null, pendingTotp: null })
   },
 
   requestPasswordReset: async (email) => {
+    set({ busy: true, error: null })
     const res = await api<{ ok: boolean; message: string; resetToken?: string; otp?: string }>(
       '/api/auth/password-reset',
       {
@@ -305,23 +293,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         body: JSON.stringify({ action: 'request', email }),
       }
     )
+    set({ busy: false })
     if (!res.ok) return { ok: false, message: res.error }
     return res.data
   },
 
   confirmPasswordReset: async ({ email, otp, token, password }) => {
+    set({ busy: true, error: null })
     const body: Record<string, string> = { action: 'confirm', password }
     if (email) body.email = email
     if (otp) body.otp = otp
     if (token) body.token = token
-    const res = await api<{ ok?: boolean; message?: string; error?: string }>(
-      '/api/auth/password-reset',
-      {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }
-    )
+    const res = await api<{ ok: boolean; message?: string }>('/api/auth/password-reset', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+    set({ busy: false })
     if (!res.ok) return { ok: false, message: res.error }
-    return { ok: true, message: res.data.message || 'Password aggiornata' }
+    return { ok: true, message: res.data.message }
   },
 }))
