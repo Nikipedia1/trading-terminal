@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useMemo } from 'react'
 import { useMarketStore } from '@/stores/marketStore'
 import { useLayoutStore } from '@/stores/layoutStore'
 import { useUiDensityStore } from '@/stores/uiDensityStore'
@@ -29,6 +29,9 @@ import { BrandLogo, SplashLoader, BootSequence, BRAND } from '@/brand'
 import { usePlanStore } from '@/billing/planStore'
 import { DeskAddControls } from '@/ui/DeskAddControls'
 import { TradingChatRail, TradingChatToggleButton } from '@/ui/TradingChatRail'
+import { ThemeSwitcher } from '@/ui/ThemeSwitcher'
+import { readDetachConfig } from '@/layout/detachPanel'
+import { DetachedSurface } from '@/layout/DetachedSurface'
 import { LandingPage } from '@/landing/LandingPage'
 import { CredentialsGate } from '@/landing/CredentialsGate'
 
@@ -212,6 +215,7 @@ function TerminalApp() {
           >
             ?
           </button>
+          <ThemeSwitcher />
           <TradingChatToggleButton />
           <DeskAddControls />
           <ArchiveMenu />
@@ -345,6 +349,13 @@ function AuthControls() {
 }
 
 export default function App() {
+  const detachCfg = useMemo(() => {
+    try {
+      return readDetachConfig()
+    } catch {
+      return null
+    }
+  }, [])
   const status = useAuthStore((s) => s.status)
   const refreshMe = useAuthStore((s) => s.refreshMe)
   const planId = usePlanStore((s) => s.planId)
@@ -385,6 +396,13 @@ export default function App() {
     return (
       <ErrorBoundary name="landing">
         <LandingEntry />
+      </ErrorBoundary>
+    )
+  }
+  if (detachCfg) {
+    return (
+      <ErrorBoundary name="detached">
+        <DetachedSurface config={detachCfg} />
       </ErrorBoundary>
     )
   }
