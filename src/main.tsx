@@ -5,6 +5,9 @@ import { initTelemetry } from '@/lib/telemetry'
 import { ErrorBoundary } from '@/ui/ErrorBoundary'
 import App from './App'
 import './index.css'
+import { initDeskTheme } from '@/stores/themeStore'
+
+initDeskTheme()
 
 initTelemetry()
 
