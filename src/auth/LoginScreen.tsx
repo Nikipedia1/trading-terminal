@@ -1,9 +1,10 @@
 /**
  * Login / register (full profile) / password-reset (OTP) / TOTP step.
  * embedded=true → compact form for CredentialsGate modal.
+ * OTP step (only if user enabled TOTP): 6 slots + numeric keypad + 5 attempts.
  */
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuthStore } from './authStore'
 import { BrandLogo, OrbitTerrainBackground } from '@/brand'
 import { DisclaimerBanner } from '@/compliance/DisclaimerBanner'
@@ -34,9 +35,51 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
   const [acceptTerms, setAcceptTerms] = useState(false)
   const [acceptRisk, setAcceptRisk] = useState(false)
   const [totpCode, setTotpCode] = useState('')
+  const [totpAttemptsLeft, setTotpAttemptsLeft] = useState(5)
+  const totpSubmittingRef = useRef(false)
   const [resetToken, setResetToken] = useState('')
   const [resetMsg, setResetMsg] = useState<string | null>(null)
   const [otpSent, setOtpSent] = useState(false)
+
+  useEffect(() => {
+    if (pendingTotp) {
+      setTotpCode('')
+      setTotpAttemptsLeft(5)
+    }
+  }, [pendingTotp?.email])
+
+  const pushTotpDigit = (d: string) => {
+    if (busy || totpAttemptsLeft <= 0) return
+    setTotpCode((prev) => (prev + d).replace(/\D/g, '').slice(0, 6))
+  }
+
+  const popTotpDigit = () => {
+    if (busy) return
+    setTotpCode((prev) => prev.slice(0, -1))
+  }
+
+  const submitTotp = async (code?: string) => {
+    const c = (code ?? totpCode).replace(/\D/g, '').slice(0, 6)
+    if (c.length !== 6 || busy || totpAttemptsLeft <= 0 || totpSubmittingRef.current) return
+    totpSubmittingRef.current = true
+    clearError()
+    try {
+      const ok = await loginTotp(c)
+      if (!ok) {
+        setTotpAttemptsLeft((n) => Math.max(0, n - 1))
+        setTotpCode('')
+      }
+    } finally {
+      totpSubmittingRef.current = false
+    }
+  }
+
+  useEffect(() => {
+    if (pendingTotp && totpCode.length === 6) {
+      void submitTotp(totpCode)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totpCode, pendingTotp])
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -44,7 +87,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
     setResetMsg(null)
 
     if (pendingTotp) {
-      await loginTotp(totpCode.trim())
+      await submitTotp()
       return
     }
 
@@ -57,9 +100,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
           password,
         })
         setResetMsg(
-          r.ok
-            ? r.message || 'Password aggiornata – fai login'
-            : r.message || 'Reset fallito'
+          r.ok ? r.message || 'Password aggiornata – fai login' : r.message || 'Reset fallito'
         )
         if (r.ok) {
           setMode('login')
@@ -155,27 +196,120 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
 
       <form onSubmit={(e) => void onSubmit(e)} className="space-y-3">
         {pendingTotp ? (
-          <div className="space-y-3">
-            <p className="text-[12px] text-[#848e9c]">
-              Autenticazione a due fattori per {pendingTotp.email}
-            </p>
-            <label className="block space-y-1.5">
-              <span className="text-[10px] font-medium text-[#848e9c] uppercase tracking-wider">
-                Codice authenticator (OTP)
+          <div className="space-y-5">
+            <div className="text-center space-y-1">
+              <div className="text-[13px] font-semibold text-[#eaecef] tracking-tight">
+                Verifica di sicurezza
+              </div>
+              <p className="text-[11px] text-[#848e9c] leading-relaxed">
+                Inserisci il codice a 6 cifre dall'app authenticator
+              </p>
+              <p className="text-[10px] text-[#5e6673] font-mono truncate px-2">{pendingTotp.email}</p>
+            </div>
+
+            <div className="flex justify-center gap-2" aria-label="Codice OTP a 6 cifre">
+              {Array.from({ length: 6 }).map((_, i) => {
+                const filled = totpCode[i] || ''
+                const active = i === totpCode.length && totpCode.length < 6
+                return (
+                  <div
+                    key={i}
+                    className={
+                      'h-12 w-10 sm:h-14 sm:w-11 rounded-xl border flex items-center justify-center text-[18px] font-semibold tabular-nums transition-all ' +
+                      (filled
+                        ? 'border-[#E879F9]/70 bg-[#E879F9]/10 text-[#eaecef] shadow-[0_0_20px_rgba(232,121,249,0.12)]'
+                        : active
+                          ? 'border-[#E879F9] bg-[#12161c] text-[#E879F9] ring-1 ring-[#E879F9]/30'
+                          : 'border-[#2b3139] bg-[#0b0e11] text-[#5e6673]')
+                    }
+                  >
+                    {filled || (active ? '·' : '')}
+                  </div>
+                )
+              })}
+            </div>
+
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              name="otp"
+              className="sr-only"
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              maxLength={6}
+              aria-hidden
+            />
+
+            <div className="flex items-center justify-center gap-2 text-[11px]">
+              <span className={totpAttemptsLeft <= 2 ? 'text-[#f6465d] font-medium' : 'text-[#848e9c]'}>
+                Tentativi rimasti:{' '}
+                <span className="tabular-nums font-semibold text-[#eaecef]">{totpAttemptsLeft}</span>
+                <span className="text-[#5e6673]"> / 5</span>
               </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                className={fieldClass}
-                placeholder="6-digit code"
-                maxLength={6}
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              />
-            </label>
-            <button type="button" className="text-[10px] text-[#848e9c] underline" onClick={() => cancelTotp()}>
-              Annulla
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 max-w-[280px] mx-auto">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'del'].map((key) => {
+                if (key === 'clear') {
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={busy || totpAttemptsLeft <= 0}
+                      onClick={() => setTotpCode('')}
+                      className="h-12 rounded-xl border border-[#2b3139] bg-[#0b0e11] text-[11px] font-medium text-[#848e9c] hover:border-[#E879F9]/40 hover:text-[#eaecef] disabled:opacity-40"
+                    >
+                      C
+                    </button>
+                  )
+                }
+                if (key === 'del') {
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={busy || totpAttemptsLeft <= 0}
+                      onClick={popTotpDigit}
+                      className="h-12 rounded-xl border border-[#2b3139] bg-[#0b0e11] text-[14px] font-medium text-[#848e9c] hover:border-[#E879F9]/40 hover:text-[#eaecef] disabled:opacity-40"
+                      aria-label="Cancella"
+                    >
+                      ⌫
+                    </button>
+                  )
+                }
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={busy || totpAttemptsLeft <= 0 || totpCode.length >= 6}
+                    onClick={() => pushTotpDigit(key)}
+                    className="h-12 rounded-xl border border-[#2b3139] bg-[#12161c] text-[16px] font-semibold text-[#eaecef] hover:border-[#E879F9]/50 hover:bg-[#E879F9]/10 active:scale-[0.97] disabled:opacity-40 transition-all"
+                  >
+                    {key}
+                  </button>
+                )
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={busy || totpCode.length !== 6 || totpAttemptsLeft <= 0}
+              onClick={() => void submitTotp()}
+              className="w-full h-11 rounded-xl bg-[#E879F9] text-[#0b0e11] text-[13px] font-bold disabled:opacity-40 hover:bg-[#F0ABFC] transition-colors"
+            >
+              {busy ? 'Verifica…' : 'Conferma codice'}
+            </button>
+
+            <button
+              type="button"
+              className="w-full text-center text-[11px] text-[#848e9c] hover:text-[#eaecef] underline-offset-2 hover:underline"
+              onClick={() => {
+                setTotpCode('')
+                cancelTotp()
+              }}
+            >
+              Torna al login
             </button>
           </div>
         ) : (
@@ -199,9 +333,7 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
             )}
 
             <label className="block space-y-1.5">
-              <span className="text-[10px] font-medium text-[#848e9c] uppercase tracking-wider">
-                Email *
-              </span>
+              <span className="text-[10px] font-medium text-[#848e9c] uppercase tracking-wider">Email *</span>
               <input
                 type="email"
                 autoComplete="email"
@@ -360,15 +492,14 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
             {resetMsg}
           </p>
         )}
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full py-3 rounded-lg bg-[#E879F9] text-[#0b0e11] font-bold text-sm tracking-wide hover:bg-[#F0ABFC] active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_24px_rgba(232,121,249,0.28)]"
-        >
-          {busy
-            ? 'Please wait…'
-            : pendingTotp
-              ? 'Verifica OTP 2FA'
+        {!pendingTotp && (
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full py-3 rounded-lg bg-[#E879F9] text-[#0b0e11] font-bold text-sm tracking-wide hover:bg-[#F0ABFC] active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_24px_rgba(232,121,249,0.28)]"
+          >
+            {busy
+              ? 'Please wait…'
               : mode === 'login'
                 ? 'Sign in'
                 : mode === 'register'
@@ -376,7 +507,8 @@ export function LoginScreen({ embedded = false }: { embedded?: boolean }) {
                   : otpSent
                     ? 'Imposta nuova password'
                     : 'Invia codice OTP'}
-        </button>
+          </button>
+        )}
         <DisclaimerBanner compact />
         <p className="text-[9px] text-[#5e6673] leading-snug text-center">
           First registered account becomes <strong className="text-[#848e9c]">admin</strong>. Rate-limited
