@@ -24,6 +24,8 @@ import {
   speakText,
   stopSpeaking,
   speechSupported,
+  ensureMicPermission,
+  sttPlatformHint,
 } from '@/analysis/aiDesk/jarvisVoice'
 import { JarvisOrb3D, type OrbState } from '@/ui/JarvisOrb3D'
 import { JarvisScene3D, JarvisSceneToolbar, type JarvisSceneMode } from '@/ui/JarvisScene3D'
@@ -270,11 +272,18 @@ export function TradingChatRail() {
     setListening(false)
   }, [])
 
-  const toggleListen = useCallback(() => {
+  const toggleListen = useCallback(async () => {
     setVoiceErr(null)
+    const platformHint = sttPlatformHint()
+    if (platformHint && !voiceCap.stt) {
+      setVoiceErr(platformHint)
+      push('sys', platformHint)
+      return
+    }
     if (!voiceCap.stt) {
       const msg =
-        'Riconoscimento vocale non supportato qui. Usa Chrome/Edge su HTTPS (o localhost).'
+        platformHint ||
+        'Riconoscimento vocale non supportato qui. Usa Chrome su Android (HTTPS) oppure un PC.'
       setVoiceErr(msg)
       push('sys', msg)
       return
@@ -283,9 +292,21 @@ export function TradingChatRail() {
       stopRecognizer()
       return
     }
+
+    // Chrome mobile: senza getUserMedia il prompt permesso spesso non appare
+    const mic = await ensureMicPermission()
+    if (!mic.ok) {
+      const msg = mic.error || 'Permesso microfono mancante.'
+      setVoiceErr(msg)
+      push('sys', msg)
+      return
+    }
+
     const rec = createRecognizer('it-IT')
     if (!rec) {
-      push('sys', 'Impossibile creare il riconoscimento vocale.')
+      const msg = platformHint || 'Impossibile creare il riconoscimento vocale.'
+      setVoiceErr(msg)
+      push('sys', msg)
       return
     }
     recRef.current = rec
@@ -312,7 +333,7 @@ export function TradingChatRail() {
       const code = ev?.error || 'error'
       const map: Record<string, string> = {
         'not-allowed':
-          'Microfono bloccato: consenti l’accesso al microfono nelle impostazioni del browser.',
+          'Microfono bloccato. Chrome → 🔒 barra indirizzi → Autorizzazioni → Microfono → Consentire.',
         'service-not-allowed': 'Servizio vocale non consentito su questa pagina.',
         'no-speech': 'Nessuna voce rilevata — riprova.',
         'audio-capture': 'Nessun microfono disponibile.',
@@ -587,7 +608,7 @@ export function TradingChatRail() {
                     : 'Parla (microfono)'
                   : 'Voce non supportata'
               }
-              onClick={toggleListen}
+              onClick={() => void toggleListen()}
               className={`h-12 w-12 rounded-xl border shrink-0 text-[16px] ${
                 listening
                   ? 'border-[#E879F9] bg-[#E879F9]/20 text-[#E879F9] animate-pulse'
