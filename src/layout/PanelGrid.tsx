@@ -55,12 +55,13 @@ import { getRegisteredPanel } from '@/panels'
 import type { WidgetKind } from '@/types'
 import { WidgetChartLinkShell } from '@/hooks/ChartLinkContext'
 import { ErrorBoundary } from '@/ui/ErrorBoundary'
+import { detachWidgetPanel } from '@/layout/detachPanel'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
 
 const ResponsiveGrid = WidthProvider(Responsive)
 
-function renderWidget(kind: WidgetKind) {
+export function renderWidget(kind: WidgetKind) {
   switch (kind) {
     case 'paper':
       return <ExecutionBar />
@@ -98,10 +99,6 @@ function renderWidget(kind: WidgetKind) {
       return <MicrostructurePanel />
     case 'viz3d':
       return <Viz3DPanel />
-    case 'quantlab':
-      return <QuantLabPanel />
-    case 'battlefield':
-      return <BattlefieldPanel />
     case 'news':
       return <NewsPanel />
     case 'calendar':
@@ -112,12 +109,20 @@ function renderWidget(kind: WidgetKind) {
       return <LearnPanel />
     case 'ops':
       return <OpsHealthPanel />
-    case 'opscanner':
-      return <OpsScannerPanel />
     case 'onchain':
       return <OnchainPanel />
+    case 'quantlab':
+      return <QuantLabPanel />
+    case 'battlefield':
+      return <BattlefieldPanel />
+    case 'orderblock':
+      return <OrderBlockPanel />
     case 'draw':
       return <DrawToolsPanel />
+    case 'orderflow':
+      return <OrderflowHeatmapPanel />
+    case 'cycles':
+      return <CyclesViewPanel />
     case 'deepprint':
       return <DeepPrintPanel />
     case 'volprofile':
@@ -142,26 +147,19 @@ function renderWidget(kind: WidgetKind) {
       return <DeepTradesPanel />
     case 'ofi':
       return <OfiPanel />
-    case 'cycles':
-      return <CyclesViewPanel />
     case 'iceberg':
       return <IcebergPanel />
-    case 'futures':
-      return <FuturesMetricsPanel />
+    case 'opscanner':
+      return <OpsScannerPanel />
     case 'large':
       return <LargeTradesWidget />
-    case 'orderblock':
-      return <OrderBlockPanel />
-    case 'orderflow':
-      return <OrderflowHeatmapPanel />
+    case 'futures':
+      return <FuturesMetricsPanel />
     default: {
-      const Reg = getRegisteredPanel(kind)
-      const Comp = Reg?.component
-      if (Comp) return <Comp />
+      const reg = getRegisteredPanel(kind)
+      if (reg) return reg()
       return (
-        <div className="h-full flex items-center justify-center text-[11px] text-[#5e6673]">
-          Unknown panel: {kind}
-        </div>
+        <div className="p-3 text-[11px] text-[#848e9c]">Pannello non disponibile: {kind}</div>
       )
     }
   }
@@ -211,11 +209,25 @@ export function PanelGrid({ width }: { width?: number }) {
             data-panel-id={w.id}
             className="nacs-widget-shell overflow-visible flex flex-col"
           >
-            <div className="panel-drag-handle nacs-widget-title cursor-move select-none min-h-[34px]">
-              <span className="truncate font-semibold tracking-wide text-[#c8d0dc]">{w.title}</span>
+            <div className="panel-drag-handle nacs-widget-title cursor-move select-none min-h-[34px] gap-1">
+              <span className="truncate font-semibold tracking-wide text-[#c8d0dc] flex-1">{w.title}</span>
               <button
                 type="button"
-                className="ml-auto shrink-0 flex items-center justify-center w-7 h-7 rounded-lg border border-white/10 bg-white/[0.03] text-[#f2556d] text-sm font-bold leading-none hover:bg-[#f2556d]/15 hover:border-[#f2556d]/40 active:scale-95"
+                className="shrink-0 flex items-center justify-center w-7 h-7 rounded-lg border border-white/10 bg-white/[0.03] text-[#848e9c] text-[11px] font-bold leading-none hover:bg-[#f0b90b]/15 hover:border-[#f0b90b]/40 hover:text-[#f0b90b]"
+                title="Apri su altro schermo"
+                aria-label="Multi schermo"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  detachWidgetPanel(w.kind, w.title || w.kind)
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+              >
+                ⧉
+              </button>
+              <button
+                type="button"
+                className="shrink-0 flex items-center justify-center w-7 h-7 rounded-lg border border-white/10 bg-white/[0.03] text-[#f2556d] text-sm font-bold leading-none hover:bg-[#f2556d]/15 hover:border-[#f2556d]/40 active:scale-95"
                 title="Chiudi pannello"
                 aria-label="Chiudi pannello"
                 onClick={(e) => {
